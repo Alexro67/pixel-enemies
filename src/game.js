@@ -7,6 +7,8 @@
   // Facciones de la partida en un solo móvil (se eligen al empezar una nueva).
   let PLAYERS = (localGet('pe.players', '0,1').split(',').map(Number).filter(n => n >= 0 && n < 6));
   if (PLAYERS.length < 2) PLAYERS = [0, 1];
+  // Quién maneja cada jugador: '' = una persona; 'facil', 'normal' o 'dificil' = la máquina (el bot).
+  let BOTS = localGet('pe.bots', '').split(',').map(b => (['facil', 'normal', 'dificil'].includes(b) ? b : ''));
   const RELIEF = true;          // casillas con un poco de relieve, como una maqueta
   const DPR = Math.min(3, window.devicePixelRatio || 1); // más resolución en pantallas nítidas
   const SAVE_KEY = 'pe.partida3'; // (v2: con ciudades; las partidas guardadas de antes no sirven)
@@ -30,6 +32,10 @@
   const sc0 = () => window.PEGame || {};
   const unitName = (u) => `${R.UNITS[u.type].label} de ${nameOf(u.owner)}`;
   // La capital se llama como la facción; las demás llevan un número (Irun 2, Irun 3...).
+  const isBot = (owner) => !!(state.game && state.game.players[owner] && state.game.players[owner].bot);
+  const humans = () => state.game.players.map((p, i) => i).filter(i => !state.game.players[i].bot);
+  // Nombre para los carteles: "Irun (máquina)" si lo lleva el bot.
+  const label = (owner) => nameOf(owner) + (isBot(owner) ? ' (máquina)' : '');
   const cityName = (c) => FACTION_NAMES[state.game.players[c.origin].faction] + (c.number > 1 ? ' ' + c.number : '');
   // Números del daño que vas a hacer: con fondo oscuro, para que se lean encima de cualquier cosa.
   const DMG_STYLE = { fontFamily: 'monospace', fontStyle: 'bold', fontSize: '11px', color: '#fff4ee', backgroundColor: '#7a1410', padding: { x: 3, y: 1 } };
@@ -140,6 +146,8 @@
       const map = M.generate({ seed: saved.seed, size: state.size, type: state.type, abundance: state.abundance, players: players.length, gen: state.gen });
       state.map = map;
       state.game = saved.game || R.newGame({ map, players, close: state.armies === 'prueba', army: state.armies });
+      if (!saved.game && !online) state.game.players.forEach((p, i) => { if (BOTS[i]) p.bot = BOTS[i]; });
+      state.viewer = null;
       R.applyCleared(state.game, map);
       this.drawMap();
       this.drawUnits();
@@ -149,7 +157,40 @@
       if (online) { if (state.game.winner !== null) ui.showWinner(); return; }
       saveGame();
       if (state.game.winner !== null) ui.showWinner();
+      else if (isBot(state.game.turn) && !saved.game) ui.showStart(() => this.runBots());
+      else if (isBot(state.game.turn)) this.runBots();
       else ui.showHandover(!saved.game);
+    }
+    // Juegan los bots que tengan el turno, uno detrás de otro, y se ve lo que hacen.
+    async runBots() {
+      if (this.botsRunning) return;
+      this.botsRunning = true;
+      const g0 = state.game;
+      // Se ve con los ojos de la persona que jugó la última (o la primera, si aún no ha jugado nadie).
+      if (state.viewer === null || state.viewer === undefined || isBot(state.viewer)) state.viewer = humans()[0];
+      while (state.game.winner === null && isBot(state.game.turn)) {
+        if (!humans().some(i => state.game.players[i].alive)) break;
+        const who = state.game.turn;
+        ui.onTurn();
+        ui.say(`Juega ${label(who)}...`);
+        await this.wait(250);
+        const start = JSON.parse(JSON.stringify(state.game));
+        const res = window.PEBot.playTurn(state.game, state.map);
+        $('bot-skip').hidden = false;
+        await this.replay(start, res.orders, 1.6);
+        $('bot-skip').hidden = true;
+        // Por si se ha saltado: la partida queda tal cual la dejó el bot.
+        state.game = res.game;
+        R.applyCleared(state.game, state.map);
+        if (this.skip) this.drawMap();
+        this.drawUnits(); this.applyFog();
+        saveGame();
+      }
+      this.botsRunning = false;
+      if (g0 && state.game.winner !== null) { ui.showWinner(); return; }
+      if (!humans().some(i => state.game.players[i].alive)) { ui.showLost(); return; }
+      this.drawUnits(); this.applyFog();
+      ui.showHandover(false);
     }
 
     drawMap() {
@@ -354,7 +395,8 @@
     }
     applyFog() {
       const map = state.map, game = state.game;
-      const me = state.me === null ? game.turn : state.me; // en online, ves lo tuyo aunque no sea tu turno
+      // En online, ves lo tuyo aunque no sea tu turno; con bots, mientras juegan ves lo que ve la persona.
+      const me = state.me !== null ? state.me : isBot(game.turn) && state.viewer !== null && state.viewer !== undefined ? state.viewer : game.turn;
       const seen = R.visibleTo(game, map, me);
       if (!this.replaying) R.markExplored(game, map, me, seen); // lo que ves ahora queda descubierto para siempre
       map.tiles.forEach((t, i) => {
@@ -549,6 +591,7 @@
 
     endTurn() {
       if (this.busy || state.game.winner !== null || !this.myTurn()) return;
+      if (state.me === null) state.viewer = state.game.turn; // mientras juegan los bots, se ve lo que ve esta persona
       this.order({ a: 'end' });
       if (state.me !== null) { // online: se manda el turno y los demás lo verán
         this.selectUnit(null); this.drawUnits(); this.applyFog(); ui.onTurn();
@@ -560,6 +603,7 @@
       this.applyFog();
       saveGame();
       if (state.game.winner !== null) ui.showWinner();
+      else if (isBot(state.game.turn)) this.runBots();
       else ui.showHandover(false);
     }
 
@@ -752,7 +796,7 @@
       return r;
     }
     // ¿Puede tocar cosas el que tiene el móvil? (en online, solo en tu turno)
-    myTurn() { return !this.replaying && (state.me === null || state.game.turn === state.me); }
+    myTurn() { return !this.replaying && !this.botsRunning && (state.me === null ? !isBot(state.game.turn) : state.game.turn === state.me); }
     // Repite lo que hizo otro jugador: desde la partida como estaba, con sus órdenes,
     // moviendo la cámara a cada cosa que pasa (si la ves; con niebla, lo oculto no se enseña).
     async replay(start, orders, speed) {
@@ -979,7 +1023,7 @@
     onTurn() {
       const g = state.game, f = factionOf(g.turn);
       const chip = $('turn');
-      chip.textContent = `Ronda ${g.round} · ${FACTION_NAMES[f]}` + (state.names ? ` (${state.names[g.turn]})` : '');
+      chip.textContent = `Ronda ${g.round} · ${label(g.turn)}` + (state.names ? ` (${state.names[g.turn]})` : '');
       chip.style.background = FACTION_COLORS[f];
       chip.style.color = f === 1 ? '#2b1d3a' : '#fff';
       ui.refreshRes();
@@ -987,11 +1031,12 @@
       if (state.me !== null && g.turn !== state.me && g.winner === null)
         ui.say(`Le toca a ${state.names[g.turn]} (${FACTION_NAMES[f]}). Puedes mirar el mapa mientras tanto.`);
       else ui.say('Toca una tropa para moverla, o una ciudad para reclutar.');
-      $('end').disabled = state.me !== null && g.turn !== state.me;
+      $('end').disabled = (state.me !== null && g.turn !== state.me) || isBot(g.turn);
     },
     // Oro y comida del jugador que juega, y lo que cobra cada turno.
     refreshRes() {
-      const g = state.game, who = state.me === null ? g.turn : state.me, p = g.players[who], inc = R.playerIncome(g, state.map, who);
+      const g = state.game, who = state.me !== null ? state.me : isBot(g.turn) && state.viewer !== null && state.viewer !== undefined ? state.viewer : g.turn;
+      const p = g.players[who], inc = R.playerIncome(g, state.map, who);
       $('gold').textContent = `Oro ${p.gold} (+${inc.oro})`;
       $('food').textContent = `Comida ${p.food} (+${inc.comida})`;
     },
@@ -1272,10 +1317,21 @@
       }).map(cityName);
       const warn = danger.length ? ` ¡Cuidado: hay enemigos dentro de ${danger.join(' y ')}! Échalos o la perderás.` : '';
       const perk = g.factions && g.round === 1 ? ` ${factionText(f)}` : '';
-      ui.overlay(`Turno de ${FACTION_NAMES[f]}`,
-        (first ? `Nueva partida: ${g.players.map(p => FACTION_NAMES[p.faction]).join(' contra ')}. Cada uno empieza con su capital. Gana quien conquiste todas las ciudades enemigas. Empieza ${FACTION_NAMES[f]}.${perk}`
-              : `Ronda ${g.round}. Pasa el móvil a ${FACTION_NAMES[f]}. ${news}${warn}`) + (first ? '' : perk),
-        'Empezar mi turno', FACTION_COLORS[f], () => window.PEGame.focusPlayer());
+      const alone = humans().length === 1; // una sola persona contra la máquina: no hay que pasar el móvil
+      ui.overlay(alone ? `Tu turno: ${FACTION_NAMES[f]}` : `Turno de ${FACTION_NAMES[f]}`,
+        (first ? `Nueva partida: ${g.players.map((p, i) => label(i)).join(' contra ')}. Cada uno empieza con su capital. Gana quien conquiste todas las ciudades enemigas. Empieza ${FACTION_NAMES[f]}.${perk}`
+              : `Ronda ${g.round}. ${alone ? '' : `Pasa el móvil a ${FACTION_NAMES[f]}. `}${news}${warn}`) + (first ? '' : perk),
+        'Empezar mi turno', FACTION_COLORS[f], () => window.PEGame.focusPlayer(), alone); // solo, no hace falta tapar el mapa
+    },
+    // Partida nueva que empieza un bot: se avisa antes de que juegue.
+    showStart(onClose) {
+      const g = state.game, f = factionOf(g.turn);
+      ui.overlay('Nueva partida', `${g.players.map((p, i) => label(i)).join(' contra ')}. Cada uno empieza con su capital. Gana quien conquiste todas las ciudades enemigas. Empieza ${label(g.turn)}.`,
+        'Ver su turno', FACTION_COLORS[f], onClose);
+    },
+    // Las personas ya no tienen ciudades, pero quedan varios bots.
+    showLost() {
+      ui.overlay('Has perdido', 'La máquina ha conquistado todas tus ciudades. ¡Otra vez será!', 'Nueva partida', '#8a7a9a', () => newGame());
     },
     showWinner() {
       const g = state.game;
@@ -1283,7 +1339,7 @@
       const label = online ? 'Volver a mis partidas' : 'Nueva partida';
       if (g.winner < 0) { ui.overlay('Empate', 'No queda ninguna ciudad en pie.', label, '#8a7a9a', again); return; }
       const f = factionOf(g.winner);
-      ui.overlay(`¡Gana ${FACTION_NAMES[f]}${online ? ` (${state.names[g.winner]})` : ''}!`, `Ha conquistado todas las ciudades enemigas en ${g.round} rondas.`,
+      ui.overlay(`¡Gana ${online ? FACTION_NAMES[f] : label(g.winner)}${online ? ` (${state.names[g.winner]})` : ''}!`, `Ha conquistado todas las ciudades enemigas en ${g.round} rondas.`,
         label, FACTION_COLORS[f], again, true);
     },
     // Ventana encima del mapa. opts: { cancel: 'texto', onCancel, input: 'valor inicial', keepMap }
@@ -1322,15 +1378,18 @@
     // Partida nueva en un solo móvil: cuántos jugáis y qué facción lleva cada uno.
     showSetup(onStart) {
       const box = $('setup'), max = 6;
-      let picks = PLAYERS.slice(0, max);
+      let picks = PLAYERS.slice(0, max), bots = picks.map((f, i) => BOTS[i] || '');
+      const WHO = [['', 'Persona'], ['facil', 'Máquina fácil'], ['normal', 'Máquina normal'], ['dificil', 'Máquina difícil']];
       const draw = () => {
-        let h = '<div id="setup-box"><h2>Partida nueva</h2><p>¿Cuántos jugáis en este móvil?</p><div class="row">';
+        let h = '<div id="setup-box"><h2>Partida nueva</h2><p>¿Cuántos jugadores? Cada uno puede ser una persona o la máquina.</p><div class="row">';
         for (let n = 2; n <= max; n++) h += `<button data-n="${n}" class="${n === picks.length ? 'main' : ''}">${n}</button>`;
         h += '</div>';
         picks.forEach((f, i) => {
-          h += `<label>Jugador ${i + 1}<select data-i="${i}">` + FACTION_NAMES.map((n, k) => `<option value="${k}"${k === f ? ' selected' : ''}${picks.includes(k) && k !== f ? ' disabled' : ''}>${n}</option>`).join('') + '</select></label>';
+          h += `<div class="pick"><label>Jugador ${i + 1}<select data-i="${i}">` + FACTION_NAMES.map((n, k) => `<option value="${k}"${k === f ? ' selected' : ''}${picks.includes(k) && k !== f ? ' disabled' : ''}>${n}</option>`).join('') + '</select></label>'
+            + `<label>Lo lleva<select data-b="${i}">` + WHO.map(([v, n]) => `<option value="${v}"${v === (bots[i] || '') ? ' selected' : ''}>${n}</option>`).join('') + '</select></label></div>';
         });
         const big = picks.length >= 5 && !['grande', 'enorme'].includes(state.size), mid = picks.length >= 3 && ['mini', 'pequeno'].includes(state.size);
+        if (bots.every(Boolean)) h += '<p class="small">Tiene que jugar al menos una persona.</p>';
         if (big || mid) h += `<p class="small">Para ${picks.length} jugadores va mejor un mapa ${big ? 'Grande' : 'Mediano'} o más (arriba, en el menú del tamaño).</p>`;
         h += '<div class="row"><button id="setup-cancel">Cancelar</button><button id="setup-go" class="main">Empezar</button></div>';
         h += '<h3>Las facciones</h3>' + picks.map(f => ui.factionCard(f)).join('');
@@ -1341,14 +1400,21 @@
         box.querySelectorAll('button[data-n]').forEach(b => { b.onclick = () => {
           const n = Number(b.dataset.n);
           while (picks.length < n) picks.push([0, 1, 2, 3, 4, 5].find(k => !picks.includes(k)));
-          picks = picks.slice(0, n); draw();
+          picks = picks.slice(0, n);
+          while (bots.length < n) bots.push(bots.length ? 'normal' : ''); // los que se añaden, la máquina
+          bots = bots.slice(0, n); draw();
         }; });
         box.querySelectorAll('select[data-i]').forEach(sel => { sel.onchange = () => { picks[Number(sel.dataset.i)] = Number(sel.value); draw(); }; });
+        box.querySelectorAll('select[data-b]').forEach(sel => { sel.onchange = () => { bots[Number(sel.dataset.b)] = sel.value; draw(); }; });
         $('setup-cancel').onclick = () => { box.hidden = true; ui.onMap(state.map); };
+        $('setup-go').disabled = bots.every(Boolean);
         $('setup-go').onclick = () => {
+          if (bots.every(Boolean)) return;
           box.hidden = true;
           PLAYERS = picks.slice();
           localSet('pe.players', PLAYERS.join(','));
+          BOTS = bots.slice();
+          localSet('pe.bots', BOTS.join(','));
           onStart();
         };
       };
@@ -1397,6 +1463,7 @@
     $('armies').onchange = onMenu('armies', true);
     $('fog').onclick = () => { state.fog = !state.fog; $('fog').classList.toggle('on', state.fog); window.PEGame.selectUnit(null); window.PEGame.applyFog(); };
     $('end').onclick = () => window.PEGame.endTurn();
+    $('bot-skip').onclick = () => { if (window.PEGame) window.PEGame.skip = true; };
     // Tocar el nombre del turno recuerda la ventaja de cada facción de la partida.
     $('turn').onclick = () => {
       const g = state.game;

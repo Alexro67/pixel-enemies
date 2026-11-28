@@ -83,6 +83,11 @@
   #net .yours{color:#7dff8a;}
   #net-skip{position:fixed;z-index:9;right:10px;top:calc(56px + env(safe-area-inset-top));font-size:14px;padding:8px 10px;}
   #net-skip[hidden]{display:none;}
+  #bot-skip{position:fixed;z-index:9;right:10px;top:calc(56px + env(safe-area-inset-top));font-size:14px;padding:8px 10px;}
+  #bot-skip[hidden]{display:none;}
+  #setup .pick{display:flex;gap:8px;}
+  #setup .pick label{flex:1;min-width:0;}
+  #setup .pick select{font-size:14px;}
   #net-toast{position:fixed;z-index:30;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom));
     background:#120c18;border:2px solid #f4e9c9;padding:8px 12px;font-size:13px;max-width:85vw;text-align:center;}
   #net-toast[hidden]{display:none;}
@@ -145,6 +150,7 @@
   <button id="net-btn">Online</button>
 </div>
 <button id="net-skip" hidden>Saltar repetición ▶▶</button>
+<button id="bot-skip" hidden>Saltar turno de la máquina ▶▶</button>
 <div id="net" hidden></div>
 <div id="net-toast" hidden></div>
 <div id="bottombar">
@@ -173,6 +179,7 @@
 <script src="src/tiles.js"></script>
 <script src="src/units.js"></script>
 <script src="src/rules.js"></script>
+<script src="src/bot.js"></script>
 <script src="src/game.js"></script>
 <script src="src/online-config.js"></script>
 <script src="src/online.js"></script>
