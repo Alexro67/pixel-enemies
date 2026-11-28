@@ -5,13 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Pixel Enemies</title>
 <meta name="theme-color" content="#2b2116">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/pixelify-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#1b2f4f;color:#3a2614;font-family:monospace;
+  /* Letra pixel art (Pixelify Sans y Silkscreen, licencia libre OFL: fonts/) */
+  @font-face{font-family:'Pixelify Sans';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/pixelify-sans-latin-400-normal.woff2) format('woff2');}
+  @font-face{font-family:'Pixelify Sans';font-style:normal;font-weight:700;font-display:swap;src:url(fonts/pixelify-sans-latin-700-normal.woff2) format('woff2');}
+  @font-face{font-family:'Silkscreen';font-style:normal;font-weight:700;font-display:swap;src:url(fonts/silkscreen-latin-700-normal.woff2) format('woff2');}
+  html,body{margin:0;height:100%;overflow:hidden;background:#2b2116;color:#3a2614;font-family:'Pixelify Sans',monospace;
     -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none;}
   #game{position:fixed;inset:0;touch-action:none;}
   #game canvas{image-rendering:pixelated;image-rendering:crisp-edges;}
@@ -68,6 +74,9 @@
   #info button.more{font-size:13px;padding:1px 5px;margin-left:6px;vertical-align:middle;}
   #info:empty{display:none;}
   #ov-text{white-space:pre-line;}
+  #ov-text[hidden]{display:none;}
+  #ov-flag{display:block;margin:0 auto 8px;width:32px;height:48px;image-rendering:pixelated;}
+  #ov-flag[hidden]{display:none;}
   #actions button.main{background:#2f7a3a;box-shadow:inset -2px -2px 0 #1d4f25,inset 2px 2px 0 #4fa85c;font-weight:bold;}
   #actions button:disabled{opacity:.45;}
   /* Partidas online */
@@ -119,6 +128,9 @@
   #prefs .pl .plb{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;}
   #prefs .pl .plb button{font-size:12px;padding:5px 7px;}
   #prefs .small{font-size:12px;}
+  #prefs .pl img.pf{width:20px;height:30px;image-rendering:pixelated;flex:none;}
+  #prefs .pl .perk{display:flex;align-items:center;gap:4px;font-size:12px;margin-top:2px;}
+  #prefs .pl .perk img.pu{height:28px;width:auto;image-rendering:pixelated;margin-left:4px;}
   .res{font-size:14px;}
   .res small{font-size:11px;opacity:.85;font-weight:normal;}
   /* Menú de inicio */
@@ -135,6 +147,17 @@
   #menu button.main{background:#2f7a3a;box-shadow:inset -3px -3px 0 #1d4f25,inset 3px 3px 0 #4fa85c;font-weight:bold;}
   #menu #code{align-self:center;font-size:12px;opacity:.8;margin-top:4px;}
   #net-btn{background:#d8c08a;box-shadow:inset -2px -2px 0 #a88c56,inset 2px 2px 0 #f4e6bc;}
+  /* Fondo del menú: un mundo de casillas que pasa despacio, con nubes (Alex: fondo no monocromático) */
+  #menu-bg{position:fixed;inset:0;width:100%;height:100%;z-index:17;image-rendering:pixelated;image-rendering:crisp-edges;background:#2a5a8a;}
+  #menu-bg[hidden]{display:none;}
+  #menu,#setup,#net{background:transparent !important;}
+  #menu-box{position:relative;}
+  #logo{font-family:'Silkscreen','Pixelify Sans',monospace;letter-spacing:2px;}
+  #logo span:first-child{font-size:48px;}
+  #logo span:last-child{font-size:28px;}
+  #menu #code{background:#e9dab4;opacity:1;}
+  .fperk{margin-left:auto;font-size:12px;text-align:right;}
+  .funit .small{font-size:11px;opacity:.8;}
   /* Tutorial */
   #tuto{position:fixed;z-index:9;left:60px;right:8px;top:calc(8px + env(safe-area-inset-top));display:flex;align-items:center;gap:8px;
     background:#fff6c8;color:#e9dab4;border:3px solid #3b2a17;box-shadow:3px 3px 0 #3b2a17;padding:7px 8px;font-size:15px;font-weight:bold;line-height:1.3;}
@@ -176,10 +199,11 @@
   #setup label select{display:block;width:100%;margin-top:3px;font-size:15px;padding:6px;}
   .fcard{border:3px solid;background:#f4e9cf;padding:8px 10px;margin:0 0 8px;font-size:13px;line-height:1.4;}
   .fcard img{image-rendering:pixelated;flex:none;}
+  .fcard img.pi{width:16px;height:16px;}
   .fhead{display:flex;align-items:center;gap:8px;font-size:16px;margin-bottom:4px;}
-  .fhead img{width:30px;height:45px;}
+  .fhead img.ff{width:20px;height:30px;}
   .funit{display:flex;gap:8px;align-items:center;margin-top:6px;}
-  .funit img{height:54px;width:auto;}
+  .funit img.fu{height:48px;width:auto;}
   /* Tecnologías */
   #techs{background:#d8c08a;box-shadow:inset -2px -2px 0 #a88c56,inset 2px 2px 0 #f4e6bc;font-weight:bold;}
   #tech{position:fixed;inset:0;z-index:15;overflow-y:auto;background:rgba(43,33,22,.92);padding:calc(12px + env(safe-area-inset-top)) 10px 20px;}
@@ -206,7 +230,7 @@
   /* Árbol de tecnologías: un circuito verde sobre fondo crema */
   .tree-wrap{overflow-x:auto;overflow-y:hidden;background:radial-gradient(ellipse at 50% 60%,#fffaea 0%,#f6ecc9 70%,#efe1b4 100%);
     border:3px solid #3b2a17;margin:0 0 6px;-webkit-overflow-scrolling:touch;}
-  .ttree{display:block;margin:0 auto;font-family:monospace;}
+  .ttree{display:block;margin:0 auto;font-family:'Pixelify Sans',monospace;}
   .ttree .tl{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round;}
   .ttree .tl.have{stroke:#1f8a3c;}
   .ttree .tl.can{stroke:#c98a12;stroke-dasharray:5 4;}
@@ -216,14 +240,40 @@
   .ttree .tc.sel .hit{fill:rgba(31,138,60,.10);stroke:#1f8a3c;stroke-width:1.5;}
   .ttree .ring{fill:none;stroke:#1f8a3c;stroke-width:2;}
   .ttree text{paint-order:stroke;stroke:#fbf3dc;stroke-width:5px;stroke-linejoin:round;}
-  .ttree .tn{font-size:11px;font-weight:bold;text-anchor:start;fill:#1d3a22;}
+  .ttree .tn{font-size:16px;font-weight:bold;text-anchor:start;fill:#1d3a22;}
   .ttree .lock .tn{fill:#6f8a6a;}
-  .ttree .ts{font-size:9px;text-anchor:start;fill:#4a5a3e;}
+  .ttree .ts{font-size:12px;text-anchor:start;fill:#4a5a3e;}
   .ttree .can .ts{fill:#9a6608;font-weight:bold;}
-  #tech-detail{position:sticky;bottom:0;max-height:38vh;overflow-y:auto;background:#e9dab4;border:3px solid #3b2a17;padding:10px;font-size:13px;line-height:1.4;margin-top:6px;}
-  #tech-detail .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px;}
-  #tech-detail button{font-size:14px;padding:8px 12px;}
-  #tech-detail button.main{background:#2f7a3a;box-shadow:inset -2px -2px 0 #1d4f25,inset 2px 2px 0 #4fa85c;font-weight:bold;}
+  /* Cabecera del árbol y ficha de cada tecnología (encima del árbol) */
+  #tech .th{display:flex;align-items:center;gap:8px;margin:0 0 8px;}
+  #tech .th h2{flex:1;margin:0;text-align:left;font-size:20px;}
+  #tech .th h2 img.pi{width:24px;height:24px;vertical-align:-5px;}
+  #tech .th .res{background:#f7ecd0;color:#9a6608;}
+  #tech .tcount{color:#f4e6bc;font-size:13px;}
+  #tech-x{padding:4px 6px;}
+  .tlegend{display:flex;justify-content:center;gap:14px;color:#f4e6bc;font-size:12px;}
+  .tlegend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px;border:2px solid #fbf3dc;}
+  .tlegend i.have{background:#1f8a3c;} .tlegend i.can{background:#c98a12;} .tlegend i.lock{background:#9fb59a;}
+  #tech-card{position:fixed;inset:0;z-index:16;display:flex;align-items:center;justify-content:center;background:rgba(43,33,22,.55);padding:16px;}
+  #tech-card[hidden]{display:none;}
+  #tech-detail{width:100%;max-width:340px;max-height:86vh;overflow-y:auto;background:#e9dab4;border:3px solid #3b2a17;
+    box-shadow:inset -3px -3px 0 #b89a64,inset 3px 3px 0 #d8c08a,4px 4px 0 rgba(0,0,0,.4);padding:12px 12px 10px;font-size:14px;line-height:1.3;animation:box-in .15s ease-out;}
+  body.noanim #tech-detail{animation:none;}
+  #tech-detail .tch{display:flex;align-items:center;justify-content:space-between;font-size:20px;margin:0 0 6px;}
+  #tech-detail .tch .lv{font-size:15px;}
+  #tech-detail .tneeds{font-size:13px;margin:0 0 6px;opacity:.9;}
+  #tech-detail .trow{display:flex;align-items:center;gap:8px;background:#f4e9cf;border:2px solid #cdb682;padding:5px 7px;margin:0 0 5px;}
+  #tech-detail .trow img.unit{height:44px;width:auto;image-rendering:pixelated;flex:none;}
+  #tech-detail .trow .bic img.pi{width:30px;height:30px;}
+  #tech-detail .cost{font-weight:bold;color:#9a6608;white-space:nowrap;}
+  #tech-detail .stats{font-size:13px;}
+  #tech-detail .tags{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px;}
+  #tech-detail .tags span{font-size:11px;background:#d8c08a;border:1px solid #a88c56;padding:0 4px;}
+  #tech-detail .topens{font-size:13px;margin:4px 0 0;opacity:.85;}
+  #tech-detail .row{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:10px;}
+  #tech-detail .row .ok{color:#1f8a3c;font-weight:bold;} #tech-detail .row .no{font-size:13px;flex:1;}
+  #tech-detail button{font-size:15px;padding:8px 12px;}
+  #tech-detail button.main{background:#2f7a3a;color:#fff;box-shadow:inset -2px -2px 0 #1d4f25,inset 2px 2px 0 #4fa85c;font-weight:bold;}
   /* Beige: retoques */
   #net-toast{color:#fff6c8;background:#3b2a17;border-color:#e9dab4;}
   #net h2,#setup h2,#prefs h2{text-shadow:none;}
@@ -241,6 +291,7 @@
 <body>
 <div id="game"></div>
 <button id="menu-btn" aria-label="Menú" data-ic="menu"></button>
+<canvas id="menu-bg" hidden></canvas>
 <div id="menu" hidden>
   <div id="menu-box">
     <div id="logo"><span>PIXEL</span><span>ENEMIES</span></div>
@@ -270,11 +321,11 @@
   <span id="info"></span>
   <div id="actions" hidden></div>
 </div>
-<div id="tech" hidden><div id="tech-box"></div></div>
+<div id="tech" hidden><div id="tech-box"></div><div id="tech-card" hidden></div></div>
 <div id="setup" hidden></div>
 <div id="overlay" hidden>
   <div id="ov-box">
-    <h2 id="ov-title"></h2>
+    <img id="ov-flag" alt="" hidden><h2 id="ov-title"></h2>
     <p id="ov-text"></p>
     <ul id="ov-list" hidden></ul>
     <input id="ov-input" maxlength="12" autocomplete="off" hidden>
@@ -282,18 +333,18 @@
     <button id="ov-extra" hidden></button>
   </div>
 </div>
-<script src="src/sound.js?v=30"></script>
-<script src="src/icons.js?v=30"></script>
-<script src="lib/phaser.min.js?v=30"></script>
-<script src="src/map.js?v=30"></script>
-<script src="src/tiles.js?v=30"></script>
-<script src="src/units.js?v=30"></script>
-<script src="src/rules.js?v=30"></script>
-<script src="src/bot.js?v=30"></script>
-<script src="src/game.js?v=30"></script>
-<script src="src/tutorial.js?v=30"></script>
-<script src="src/online-config.js?v=30"></script>
-<script src="src/online.js?v=30"></script>
+<script src="src/sound.js?v=31"></script>
+<script src="src/icons.js?v=31"></script>
+<script src="lib/phaser.min.js?v=31"></script>
+<script src="src/map.js?v=31"></script>
+<script src="src/tiles.js?v=31"></script>
+<script src="src/units.js?v=31"></script>
+<script src="src/rules.js?v=31"></script>
+<script src="src/bot.js?v=31"></script>
+<script src="src/game.js?v=31"></script>
+<script src="src/tutorial.js?v=31"></script>
+<script src="src/online-config.js?v=31"></script>
+<script src="src/online.js?v=31"></script>
 <script>
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>

@@ -1,7 +1,8 @@
-const CACHE = 'pixel-enemies-v30';
+const CACHE = 'pixel-enemies-v31';
 const FILES = ['./', 'index.html', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png',
   'lib/phaser.min.js', 'src/sound.js', 'src/icons.js', 'src/map.js', 'src/tiles.js', 'src/units.js', 'src/rules.js', 'src/bot.js', 'src/game.js', 'src/tutorial.js',
-  'src/online-config.js', 'src/online.js'];
+  'src/online-config.js', 'src/online.js',
+  'fonts/pixelify-sans-latin-400-normal.woff2', 'fonts/pixelify-sans-latin-700-normal.woff2', 'fonts/silkscreen-latin-700-normal.woff2'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))));
 // Primero intenta la red (para ver siempre lo último); sin conexión, usa lo guardado.
