@@ -1,4 +1,4 @@
-const CACHE = 'pixel-enemies-v28';
+const CACHE = 'pixel-enemies-v29';
 const FILES = ['./', 'index.html', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png',
   'lib/phaser.min.js', 'src/sound.js', 'src/icons.js', 'src/map.js', 'src/tiles.js', 'src/units.js', 'src/rules.js', 'src/bot.js', 'src/game.js', 'src/tutorial.js',
   'src/online-config.js', 'src/online.js'];
@@ -8,8 +8,10 @@ self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Prom
 // Las peticiones al servidor de partidas no se guardan (tienen que ser siempre las de ahora).
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return;
+  // "no-cache": pregunta siempre al servidor si hay versión nueva (así no se mezclan archivos viejos y nuevos al actualizar).
+  const req = e.request.mode === 'navigate' ? e.request : new Request(e.request, { cache: 'no-cache' });
   e.respondWith(
-  fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; })
+  fetch(req).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; })
     .catch(() => caches.match(e.request, { ignoreSearch: true })));
 });
 
