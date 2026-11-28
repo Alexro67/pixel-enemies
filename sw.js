@@ -1,4 +1,4 @@
-const CACHE = 'pixel-enemies-v27';
+const CACHE = 'pixel-enemies-v28';
 const FILES = ['./', 'index.html', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png',
   'lib/phaser.min.js', 'src/sound.js', 'src/icons.js', 'src/map.js', 'src/tiles.js', 'src/units.js', 'src/rules.js', 'src/bot.js', 'src/game.js', 'src/tutorial.js',
   'src/online-config.js', 'src/online.js'];
