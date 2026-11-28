@@ -7,6 +7,8 @@
   // Facciones de la partida en un solo móvil (se eligen al empezar una nueva).
   let PLAYERS = (localGet('pe.players', '0,1').split(',').map(Number).filter(n => n >= 0 && n < 6));
   if (PLAYERS.length < 2) PLAYERS = [0, 1];
+  // Quién maneja cada jugador: '' = una persona; 'facil', 'normal' o 'dificil' = la máquina (el bot).
+  let BOTS = localGet('pe.bots', '').split(',').map(b => (['facil', 'normal', 'dificil'].includes(b) ? b : ''));
   const RELIEF = true;          // casillas con un poco de relieve, como una maqueta
   const DPR = Math.min(3, window.devicePixelRatio || 1); // más resolución en pantallas nítidas
   const SAVE_KEY = 'pe.partida3'; // (v2: con ciudades; las partidas guardadas de antes no sirven)
@@ -30,6 +32,10 @@
   const sc0 = () => window.PEGame || {};
   const unitName = (u) => `${R.UNITS[u.type].label} de ${nameOf(u.owner)}`;
   // La capital se llama como la facción; las demás llevan un número (Irun 2, Irun 3...).
+  const isBot = (owner) => !!(state.game && state.game.players[owner] && state.game.players[owner].bot);
+  const humans = () => state.game.players.map((p, i) => i).filter(i => !state.game.players[i].bot);
+  // Nombre para los carteles: "Irun (máquina)" si lo lleva el bot.
+  const label = (owner) => nameOf(owner) + (isBot(owner) ? ' (máquina)' : '');
   const cityName = (c) => FACTION_NAMES[state.game.players[c.origin].faction] + (c.number > 1 ? ' ' + c.number : '');
   // Números del daño que vas a hacer: con fondo oscuro, para que se lean encima de cualquier cosa.
   const DMG_STYLE = { fontFamily: 'monospace', fontStyle: 'bold', fontSize: '11px', color: '#fff4ee', backgroundColor: '#7a1410', padding: { x: 3, y: 1 } };
@@ -140,6 +146,8 @@
       const map = M.generate({ seed: saved.seed, size: state.size, type: state.type, abundance: state.abundance, players: players.length, gen: state.gen });
       state.map = map;
       state.game = saved.game || R.newGame({ map, players, close: state.armies === 'prueba', army: state.armies });
+      if (!saved.game && !online) state.game.players.forEach((p, i) => { if (BOTS[i]) p.bot = BOTS[i]; });
+      state.viewer = null;
       R.applyCleared(state.game, map);
       this.drawMap();
       this.drawUnits();
@@ -149,7 +157,40 @@
       if (online) { if (state.game.winner !== null) ui.showWinner(); return; }
       saveGame();
       if (state.game.winner !== null) ui.showWinner();
+      else if (isBot(state.game.turn) && !saved.game) ui.showStart(() => this.runBots());
+      else if (isBot(state.game.turn)) this.runBots();
       else ui.showHandover(!saved.game);
+    }
+    // Juegan los bots que tengan el turno, uno detrás de otro, y se ve lo que hacen.
+    async runBots() {
+      if (this.botsRunning) return;
+      this.botsRunning = true;
+      const g0 = state.game;
+      // Se ve con los ojos de la persona que jugó la última (o la primera, si aún no ha jugado nadie).
+      if (state.viewer === null || state.viewer === undefined || isBot(state.viewer)) state.viewer = humans()[0];
+      while (state.game.winner === null && isBot(state.game.turn)) {
+        if (!humans().some(i => state.game.players[i].alive)) break;
+        const who = state.game.turn;
+        ui.onTurn();
+        ui.say(`Juega ${label(who)}...`);
+        await this.wait(250);
+        const start = JSON.parse(JSON.stringify(state.game));
+        const res = window.PEBot.playTurn(state.game, state.map);
+        $('bot-skip').hidden = false;
+        await this.replay(start, res.orders, 1.6);
+        $('bot-skip').hidden = true;
+        // Por si se ha saltado: la partida queda tal cual la dejó el bot.
+        state.game = res.game;
+        R.applyCleared(state.game, state.map);
+        if (this.skip) this.drawMap();
+        this.drawUnits(); this.applyFog();
+        saveGame();
+      }
+      this.botsRunning = false;
+      if (g0 && state.game.winner !== null) { ui.showWinner(); return; }
+      if (!humans().some(i => state.game.players[i].alive)) { ui.showLost(); return; }
+      this.drawUnits(); this.applyFog();
+      ui.showHandover(false);
     }
 
     drawMap() {
@@ -268,18 +309,6 @@
         this.layer.add(img); this.cityObjs.push(img);
         if (hurt) hpTag(o.x + T.W / 2 + 12, o.y + T.TOP + 8, st.hp, t.row + 0.95);
       }
-      // Rutas de comercio activas: monedas a lo largo del camino.
-      for (const rt of game.routes || []) {
-        const path = R.routePath(game, map, rt);
-        if (!path) continue;
-        for (const step of path) {
-          const t = M.tileAt(map, step.col, step.row);
-          if (!t || t.hidden || R.cityAt(game, step.col, step.row)) continue;
-          const pos = this.unitPos(step.col, step.row);
-          const coin = this.add.ellipse(pos.x - 12, pos.y - 12, 6, 6, 0xf5cf3a).setStrokeStyle(1, 0x7a5a10).setDepth(t.row + 0.7);
-          this.layer.add(coin); this.cityObjs.push(coin);
-        }
-      }
       for (const c of game.cities) {
         const t = M.tileAt(map, c.col, c.row);
         if (t.hidden) continue;
@@ -354,7 +383,8 @@
     }
     applyFog() {
       const map = state.map, game = state.game;
-      const me = state.me === null ? game.turn : state.me; // en online, ves lo tuyo aunque no sea tu turno
+      // En online, ves lo tuyo aunque no sea tu turno; con bots, mientras juegan ves lo que ve la persona.
+      const me = state.me !== null ? state.me : isBot(game.turn) && state.viewer !== null && state.viewer !== undefined ? state.viewer : game.turn;
       const seen = R.visibleTo(game, map, me);
       if (!this.replaying) R.markExplored(game, map, me, seen); // lo que ves ahora queda descubierto para siempre
       map.tiles.forEach((t, i) => {
@@ -409,7 +439,7 @@
           const o = T.tileOrigin(e.col, e.row), pv = R.preview(game, map, u, e);
           const img = this.add.image(o.x, this.tileY(M.tileAt(map, e.col, e.row)), 'hl_attack').setOrigin(0, 0).setDepth(e.row + 0.5);
           // Cuánto le quitarías (y cuánto te devolvería), antes de atacar.
-          const txt = this.add.text(o.x + T.W / 2 - 14, o.y + T.TOP + T.H - 12, `-${pv.dealt}` + (pv.back ? ` ↩${pv.back}` : '') + (pv.burns.length ? ` 🔥${pv.burns.length}` : ''),
+          const txt = this.add.text(o.x + T.W / 2 - 14, o.y + T.TOP + T.H - 12, `-${pv.dealt}` + (pv.back ? ` ↩${pv.back}` : '') + (pv.burns.length ? ` ${pv.splash ? '💥' : '🔥'}${pv.burns.length}` : ''),
             DMG_STYLE).setResolution(6).setOrigin(0.5, 0.5).setDepth(995); // por encima de todo, para que siempre se lea
           this.layer.add([img, txt]); this.hlLayer.push(img, txt);
         }
@@ -476,7 +506,7 @@
       const burnViews = (result.burns || []).map(b => ({ b, v: this.unitViews.get(b.id) })).filter(x => x.v);
       await this.strike(va, vd, ranged, result.dealt);
       // Fuego del dragón: también quema a los de al lado.
-      if (burnViews.length) await Promise.all(burnViews.map(({ b, v }) => this.burn(va, v, b.dealt)));
+      if (burnViews.length) await Promise.all(burnViews.map(({ b, v }) => (result.splash ? this.splashHit(v, b.dealt) : this.burn(va, v, b.dealt))));
       if (result.back > 0) {
         vd.img.setFlipX(va.x < vd.x);
         await this.strike(vd, va, counterRanged, result.back);
@@ -484,6 +514,11 @@
       const dead = [[def, vd], [att, va]].filter(([u]) => u.hp <= 0)
         .concat(burnViews.filter(({ b }) => !R.unitById(state.game, b.id)).map(({ v }) => [{ hp: 0 }, v]));
       await Promise.all(dead.map(([, v]) => this.tween({ targets: v, alpha: 0, y: v.y + 6, duration: 380 })));
+      if (result.advanced) { // avanza a la casilla del que ha matado
+        const p = this.unitPos(result.advanced.col, result.advanced.row);
+        va.setDepth(Math.max(va.depth, result.advanced.row + 0.8)); this.layer.sort('depth');
+        await this.tween({ targets: va, x: p.x, y: p.y, duration: 180, ease: 'Sine.easeInOut' });
+      }
       this.drawUnits();
       this.refreshAll();
       saveGame();
@@ -496,7 +531,8 @@
       if (result.kills) msg += R.isShip(def) ? ' ¡Lo hunde!' : ' ¡Lo elimina!';
       if (result.drowned) msg += ` Se hunden con él ${result.drowned} tropa${result.drowned > 1 ? 's' : ''} que llevaba.`;
       else if (result.back) msg += ` Contraataque: le devuelve ${result.back}` + (result.dies ? ' y lo elimina.' : '.');
-      if (burnViews.length) msg += ` Su fuego quema a ${burnViews.length} tropa${burnViews.length > 1 ? 's' : ''} más` + (result.burned ? ` y elimina a ${result.burned}.` : '.');
+      if (burnViews.length) msg += ` ${result.splash ? 'La salpicadura alcanza' : 'Su fuego quema'} a ${burnViews.length} tropa${burnViews.length > 1 ? 's' : ''} más` + (result.burned ? ` y elimina a ${result.burned}.` : '.');
+      if (result.advanced) msg += ' Avanza a su casilla.';
       if (result.charms && def.hp > 0) msg += ` ¡Lo encanta: no podrá moverse en su próximo turno!`;
       if (result.stole) msg += ` ¡Le roba ${result.stole} de oro a ${nameOf(def.owner)}!`;
       if (canLeave) msg += ' Aún puede moverse.';
@@ -543,12 +579,23 @@
       this.tween({ targets: t, y: t.y - 16, alpha: 0, delay: 350, duration: 500 }).then(() => t.destroy());
       await this.wait(200);
     }
+    // Salpicadura (cañón, galeón): golpe pequeño en los de al lado del objetivo.
+    async splashHit(to, dmg) {
+      to.img.setTint(0xffb060);
+      this.time.delayedCall(220, () => to.img.clearTint());
+      const t = this.add.text(to.x, to.y - 40, `-${dmg}💥`, { fontFamily: 'monospace', fontStyle: 'bold', fontSize: '13px',
+        color: '#ffd080', stroke: '#1a0a08', strokeThickness: 4 }).setResolution(6).setOrigin(0.5).setDepth(9999);
+      this.layer.add(t);
+      this.tween({ targets: t, y: t.y - 16, alpha: 0, delay: 350, duration: 500 }).then(() => t.destroy());
+      await this.wait(200);
+    }
     unitTypeOf(view) { for (const [id, v] of this.unitViews) if (v === view) { const u = R.unitById(state.game, id); return u && u.type; } return null; }
     tween(cfg) { return new Promise(res => this.tweens.add({ ...cfg, onComplete: () => res() })); }
     wait(ms) { return new Promise(res => this.time.delayedCall(ms, res)); }
 
     endTurn() {
       if (this.busy || state.game.winner !== null || !this.myTurn()) return;
+      if (state.me === null) state.viewer = state.game.turn; // mientras juegan los bots, se ve lo que ve esta persona
       this.order({ a: 'end' });
       if (state.me !== null) { // online: se manda el turno y los demás lo verán
         this.selectUnit(null); this.drawUnits(); this.applyFog(); ui.onTurn();
@@ -560,6 +607,7 @@
       this.applyFog();
       saveGame();
       if (state.game.winner !== null) ui.showWinner();
+      else if (isBot(state.game.turn)) this.runBots();
       else ui.showHandover(false);
     }
 
@@ -642,22 +690,13 @@
       this.showTile(t);
       ui.say('Reparada: vuelve a tener toda la vida.');
     }
-    doTrade(city, to) {
+    doTrade(city, to, at) {
       if (!this.order({ a: 'cambiar', city: city.id, to })) return;
       saveGame(); ui.refreshRes();
       if (this.replaying) return;
-      this.showTile(M.tileAt(state.map, city.col, city.row));
-      ui.say((to === 'oro' ? 'Cambias 2 de comida por 1 de oro.' : 'Cambias 2 de oro por 1 de comida.') + ` Te quedan ${R.ECON.trades - city.trades} cambios en este mercado este turno.`);
-    }
-    doRoute(u) {
-      const problem = R.routeProblem(state.game, state.map, u);
-      if (problem) { ui.say(problem); return; }
-      const rt = this.order({ a: 'ruta', u: u.id });
-      if (!rt) return;
-      this.drawUnits(); this.applyFog(); saveGame(); ui.refreshRes();
-      const [a, b] = R.routeCities(state.game, rt);
-      this.showTile(M.tileAt(state.map, b.col, b.row));
-      ui.say(`¡Ruta de comercio abierta entre ${cityName(a)} y ${cityName(b)}! Cada una gana ${R.routeGold(state.game, state.map, rt)} de oro por turno mientras el camino esté libre.`);
+      this.showTile(at || M.tileAt(state.map, city.col, city.row));
+      const n = R.ECON.tradeRate;
+      ui.say((to === 'oro' ? `Cambias ${n} de comida por 1 de oro.` : `Cambias ${n} de oro por 1 de comida.`) + ` Te quedan ${R.ECON.trades - city.trades} cambios en este mercado este turno.`);
     }
     doBuild(t, big) {
       const type = this.order(big ? { a: 'build', col: t.col, row: t.row, type: big } : { a: 'build', col: t.col, row: t.row });
@@ -752,7 +791,7 @@
       return r;
     }
     // ¿Puede tocar cosas el que tiene el móvil? (en online, solo en tu turno)
-    myTurn() { return !this.replaying && (state.me === null || state.game.turn === state.me); }
+    myTurn() { return !this.replaying && !this.botsRunning && (state.me === null ? !isBot(state.game.turn) : state.game.turn === state.me); }
     // Repite lo que hizo otro jugador: desde la partida como estaba, con sus órdenes,
     // moviendo la cámara a cada cosa que pasa (si la ves; con niebla, lo oculto no se enseña).
     async replay(start, orders, speed) {
@@ -776,7 +815,6 @@
         else if (o.a === 'reparar') this.doRepair(M.tileAt(state.map, o.col, o.row));
         else if (o.a === 'golpe' && u) { const s = R.structAt(g, o.col, o.row); if (s) await this.doHit(u, s); }
         else if (o.a === 'cambiar' && c) this.doTrade(c, o.to);
-        else if (o.a === 'ruta' && u) this.doRoute(u);
         else if (o.a === 'derribar') this.doDemolish(M.tileAt(state.map, o.col, o.row), o.what);
         else if (o.a === 'despedir' && u) this.doDismiss(u);
         else if (o.a === 'road') this.doRoad(M.tileAt(state.map, o.col, o.row));
@@ -979,7 +1017,7 @@
     onTurn() {
       const g = state.game, f = factionOf(g.turn);
       const chip = $('turn');
-      chip.textContent = `Ronda ${g.round} · ${FACTION_NAMES[f]}` + (state.names ? ` (${state.names[g.turn]})` : '');
+      chip.textContent = `Ronda ${g.round} · ${label(g.turn)}` + (state.names ? ` (${state.names[g.turn]})` : '');
       chip.style.background = FACTION_COLORS[f];
       chip.style.color = f === 1 ? '#2b1d3a' : '#fff';
       ui.refreshRes();
@@ -987,11 +1025,12 @@
       if (state.me !== null && g.turn !== state.me && g.winner === null)
         ui.say(`Le toca a ${state.names[g.turn]} (${FACTION_NAMES[f]}). Puedes mirar el mapa mientras tanto.`);
       else ui.say('Toca una tropa para moverla, o una ciudad para reclutar.');
-      $('end').disabled = state.me !== null && g.turn !== state.me;
+      $('end').disabled = (state.me !== null && g.turn !== state.me) || isBot(g.turn);
     },
     // Oro y comida del jugador que juega, y lo que cobra cada turno.
     refreshRes() {
-      const g = state.game, who = state.me === null ? g.turn : state.me, p = g.players[who], inc = R.playerIncome(g, state.map, who);
+      const g = state.game, who = state.me !== null ? state.me : isBot(g.turn) && state.viewer !== null && state.viewer !== undefined ? state.viewer : g.turn;
+      const p = g.players[who], inc = R.playerIncome(g, state.map, who);
       $('gold').textContent = `Oro ${p.gold} (+${inc.oro})`;
       $('food').textContent = `Comida ${p.food} (+${inc.comida})`;
     },
@@ -1053,11 +1092,6 @@
           txt = `${head} · ${txt}`;
         }
         actions.push({ label: 'Despedir', onClick: () => sc.askDismiss(u) });
-        if (R.has(u, 'comerciante')) {
-          const problem = R.routeProblem(g, map, u);
-          actions.push({ label: 'Abrir ruta de comercio', main: !problem, disabled: !!problem, onClick: () => sc.doRoute(u) });
-          txt = `${problem || 'Puede abrir aquí una ruta de comercio.'} · ${txt}`;
-        }
         if (R.has(u, 'sanador')) {
           const problem = R.blessProblem(g, map, u);
           actions.push({ label: 'Curar a los de al lado', main: !problem, disabled: !!problem, onClick: () => sc.doBless(u) });
@@ -1128,6 +1162,13 @@
       } else if (!b && !st && owner && owner.owner === gm.turn && !R.buildingFor(t) && t.terrain !== 'mar' && t.terrain !== 'costa') {
         txt += ' · Aquí se puede hacer un camino, una muralla o una torre';
       }
+      // Mercado: los cambios se hacen tocándolo a él (Alex), no en la ciudad.
+      if (b === 'mercado' && owner && owner.owner === gm.turn) {
+        const E = R.ECON, n = E.tradeRate;
+        for (const to of ['oro', 'comida'])
+          actions.push({ label: to === 'oro' ? `${n} comida → 1 oro` : `${n} oro → 1 comida`, disabled: !!R.tradeProblem(gm, map, owner, to), onClick: () => sc.doTrade(owner, to, t) });
+        txt += ` · Te quedan ${E.trades - (owner.trades || 0)} cambios este turno`;
+      }
       if (st && st.owner === gm.turn && st.hp < st.max) {
         const problem = R.repairProblem(gm, map, t);
         actions.push({ label: `Reparar (${R.ECON.repairCost} oro)`, main: !problem, disabled: !!problem, onClick: () => sc.doRepair(t) });
@@ -1162,10 +1203,8 @@
       const g = state.game, map = state.map, lvl = R.cityLevel(g, map, c), inc = R.cityIncome(g, map, c);
       const units = R.cityUnits(g, c).length, cap = R.cityCapacity(g, map, c);
       let txt = `${cityName(c)}${c.capital ? ' (capital)' : ''} de ${nameOf(c.owner)} · Nivel ${lvl}/${R.ECON.maxLevel}`;
-      const extras = [inc.camino ? `${inc.camino} por caminos` : '', inc.ruta ? `${inc.ruta} por rutas` : ''].filter(Boolean).join(', ');
+      const extras = inc.camino ? `${inc.camino} por el camino a la capital` : '';
       txt += ` · Da ${inc.oro} oro` + (extras ? ` (${extras})` : '') + ` y ${inc.comida} comida por turno · Tropas ${units}/${cap}`;
-      const routes = (g.routes || []).filter(rt => rt.a === c.id || rt.b === c.id);
-      if (routes.length) txt += ' · Rutas: ' + routes.map(rt => { const other = R.cityById(g, rt.a === c.id ? rt.b : rt.a); return `${cityName(other)}` + (R.routeGold(g, map, rt) ? '' : ' (cortada)'); }).join(', ');
       const bigHere = R.BIG.filter(k => R.cityHas(g, map, c, k)).map(k => R.BUILDINGS[k].label);
       if (bigHere.length) txt += ` · Con ${bigHere.join(', ').toLowerCase()}`;
       txt += ` · Edificios ${R.cityTiles(g, map, c).filter(t => g.buildings[R.key(t.col, t.row)]).length}`;
@@ -1180,11 +1219,6 @@
         if (lvl < E.maxLevel) upgrades.push({ label: `Subir a nivel ${lvl + 1} (${E.levelCost(lvl)} oro` + (R.levelFood(g, lvl) ? `, ${R.levelFood(g, lvl)} comida)` : ')'), main: !lvlProblem, disabled: !!lvlProblem, onClick: () => sc.doCity(c, 'nivel') });
         if (!c.expanded) upgrades.push({ label: `Ampliar territorio (${E.expandCost} oro)` + (R.hasTech(g, c.owner, E.expandTech) ? '' : ' 🔒'), disabled: !!R.expandProblem(g, map, c), onClick: () => sc.doCity(c, 'ampliar') });
         if (!c.fort) upgrades.push({ label: `Fortificar (${R.fortCost(g, c.owner)} oro)` + (R.hasTech(g, c.owner, 'fortificacion') ? '' : ' 🔒'), disabled: !!R.fortProblem(g, map, c), onClick: () => sc.doCity(c, 'fortificar') });
-        if (R.cityHas(g, map, c, 'mercado')) {
-          for (const to of ['oro', 'comida'])
-            upgrades.push({ label: to === 'oro' ? '2 comida → 1 oro' : '2 oro → 1 comida', disabled: !!R.tradeProblem(g, map, c, to), onClick: () => sc.doTrade(c, to) });
-          txt += ` · Mercado: te quedan ${E.trades - (c.trades || 0)} cambios este turno`;
-        }
         // Solo se enseñan las tropas que ya tienes (las demás salen al investigar).
         const list = R.RECRUITABLE.filter(type => (!R.UNITS[type].tech || R.hasTech(g, c.owner, R.UNITS[type].tech)) && !R.factionUnit(g, c.owner, type)).map(type => {
           const problem = R.recruitProblem(g, map, c, type);
@@ -1200,24 +1234,65 @@
     },
     // --- Árbol de tecnologías ---------------------------------------------
     // Ves solo las tuyas. En tu turno puedes investigar; si no, solo mirar.
+    // El árbol de tecnologías dibujado como un circuito verde: un tronco abajo que se abre en ramas,
+    // con cada tecnología en una punta (Alex, a partir de un dibujo de árbol-circuito).
+    techTreeSvg(g, who, selected) {
+      const esc = (x) => String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+      const COL = 86, ROW = 86, PAD = 46, TRUNK = 70;
+      const pos = {};
+      let leaf = 0;
+      // Las hojas, en fila de izquierda a derecha; cada tecnología, encima del medio de las suyas.
+      const place = (id) => {
+        const kids = R.techChildren(id);
+        if (!kids.length) pos[id] = { x: PAD + COL * leaf++ };
+        else { kids.forEach(place); pos[id] = { x: (pos[kids[0]].x + pos[kids[kids.length - 1]].x) / 2 }; }
+      };
+      R.BRANCHES.forEach(b => place(b.id));
+      const W = PAD * 2 + COL * (leaf - 1), H = TRUNK + ROW * 4 + 24;
+      const yOf = (lvl) => H - TRUNK - (lvl - 1) * ROW;
+      Object.keys(pos).forEach(id => { pos[id].y = yOf(R.TECHS[id].level); });
+      const state = (id) => {
+        const have = R.hasTech(g, who, id), problem = R.techProblem(g, who, id);
+        const poorOnly = problem && /oro/.test(problem) && !/necesitas|antes/i.test(problem);
+        return have ? 'have' : (!problem || poorOnly) ? 'can' : 'lock';
+      };
+      const COLOR = { have: '#1f8a3c', can: '#c98a12', lock: '#9fb59a' };
+      // Una pista de circuito: sube, gira a 45 grados, sigue en horizontal y vuelve a subir.
+      const trace = (x1, y1, x2, y2, rise) => {
+        const dx = x2 - x1, sgn = Math.sign(dx), k = Math.min(Math.abs(dx) / 2, 12), ym = y1 - rise;
+        if (!dx) return `M${x1} ${y1}V${y2}`;
+        return `M${x1} ${y1}V${ym}L${x1 + sgn * k} ${ym - k}H${x2 - sgn * k}L${x2} ${ym - 2 * k}V${y2}`;
+      };
+      let lines = '', dots = '', labels = '';
+      // El tronco: varias pistas juntas que suben y se abren hacia las 4 raíces.
+      const roots = R.BRANCHES.map(b => b.id), mid = W / 2;
+      roots.forEach((id, i) => {
+        const x0 = mid + (i - (roots.length - 1) / 2) * 7;
+        const st = state(id);
+        lines += `<path d="${trace(x0, H, pos[id].x, pos[id].y + 7, 26 + i * 4)}" class="tl ${st}"/>`;
+      });
+      for (const id of Object.keys(R.TECHS)) {
+        const t = R.TECHS[id], p = pos[id], st = state(id);
+        for (const k of R.techChildren(id)) lines += `<path d="${trace(p.x, p.y - 7, pos[k].x, pos[k].y + 7, 16)}" class="tl ${state(k)}"/>`;
+        const cost = R.techCost(g, who, id);
+        const sub = st === 'have' ? '✓ tuya' : `${st === 'lock' ? '🔒 ' : ''}${cost} oro`;
+        dots += `<g class="tc ${st}${id === selected ? ' sel' : ''}" data-id="${id}" data-x="${p.x}">`
+          + `<rect x="${p.x - COL / 2 + 2}" y="${p.y - 44}" width="${COL - 4}" height="58" rx="6" class="hit"/>`
+          + (id === selected ? `<circle cx="${p.x}" cy="${p.y}" r="12" class="ring"/>` : '')
+          + `<circle cx="${p.x}" cy="${p.y}" r="7" fill="${st === 'lock' ? '#fbf3dc' : COLOR[st]}" stroke="${COLOR[st]}" stroke-width="3"/>`
+          + `<text x="${p.x}" y="${p.y - 28}" class="tn">${esc(t.label)}</text>`
+          + `<text x="${p.x}" y="${p.y - 15}" class="ts">${esc(sub)}</text></g>`;
+      }
+      return `<div class="tree-wrap"><svg class="ttree" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${lines}${dots}${labels}</svg></div>`;
+    },
     showTechs(selected) {
       const g = state.game, who = state.me === null ? g.turn : state.me, p = g.players[who];
       const canAct = window.PEGame.myTurn() && g.turn === who && g.winner === null;
       const box = $('tech-box');
       const esc = (x) => String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
       let html = `<h2>Tecnologías de ${esc(nameOf(who))}</h2><p class="small">Oro ${p.gold} · Tienes ${p.techs.length} de ${Object.keys(R.TECHS).length}.`
-        + ' En cada rama se va en orden, de izquierda a derecha, y una tecnología de nivel 2 o más pide una ciudad de ese nivel. Algunas piden antes una de otra rama. Toca una para ver todo lo que da.</p>';
-      for (const b of R.BRANCHES) {
-        html += `<div class="tb"><h3>${b.label}</h3><div class="cards">`;
-        for (const id of R.techsOfBranch(b.id)) {
-          const t = R.TECHS[id], have = R.hasTech(g, who, id), problem = R.techProblem(g, who, id);
-          const poorOnly = problem && /oro/.test(problem) && !/necesitas|antes/i.test(problem);
-          const cls = have ? 'have' : !problem ? 'can' : poorOnly ? 'can poor' : '';
-          const st = have ? '✓ Tuya' : (problem && !poorOnly ? '🔒 ' : '') + `${R.techCost(g, who, id)} oro`;
-          html += `<button class="tc ${cls}${id === selected ? ' sel' : ''}" data-id="${id}"><b>${esc(t.label)}</b><span>Nivel ${t.level}</span><span class="st">${st}</span></button>`;
-        }
-        html += '</div></div>';
-      }
+        + ' Es un árbol: empieza por abajo, en una de las 4 primeras, y cada una abre las de encima (desliza a los lados para verlo entero). Las de nivel 2 o más piden una ciudad de ese nivel. Toca una para ver todo lo que da.</p>';
+      html += ui.techTreeSvg(g, who, selected);
       html += '<div id="tech-detail"></div>';
       box.innerHTML = html;
       const detail = $('tech-detail');
@@ -1226,12 +1301,13 @@
         if (id) {
           const t = R.TECHS[id], have = R.hasTech(g, who, id), problem = R.techProblem(g, who, id);
           const x = R.techDetails(id, factionOf(who));
-          d = `<b>${esc(t.label)}</b> (rama ${R.branchLabel(id)}, nivel ${t.level}, ${R.techCost(g, who, id)} oro)`;
+          d = `<b>${esc(t.label)}</b> (nivel ${t.level}, ${R.techCost(g, who, id)} oro)`;
           d += '<ul class="td">';
           if (x.needs.length) d += `<li><b>Pide:</b> ${esc(x.needs.join(', '))}</li>`;
           x.units.forEach(u => { d += `<li><b>Tropa</b> ${esc(u)}</li>`; });
           x.buildings.forEach(b => { d += `<li><b>Edificio</b> ${esc(b)}</li>`; });
           if (x.text) d += `<li>${esc(x.text)}.</li>`;
+          if (x.opens.length) d += `<li><b>Abre:</b> ${esc(x.opens.join(', '))}</li>`;
           d += '</ul>';
           if (have) d += '<br>✓ Ya la tienes.';
           else if (problem && (canAct || !/turno/.test(problem))) d += `<br>${esc(problem)}`;
@@ -1250,9 +1326,11 @@
           ui.say(`Has investigado ${R.TECHS[id].label}.` + (what.length ? ` Ya puedes: ${what.join(', ').toLowerCase()}.` : '') + (x.text ? ` ${x.text}.` : ''));
         };
       };
-      box.querySelectorAll('.tc').forEach(el => { el.onclick = () => ui.showTechs(el.dataset.id); });
+      box.querySelectorAll('.tc').forEach(el => { el.onclick = () => ui.showTechs(el.getAttribute('data-id')); });
       show(selected);
       $('tech').hidden = false;
+      const wrap = box.querySelector('.tree-wrap'), sel = selected && box.querySelector(`.tc[data-id="${selected}"]`);
+      if (wrap) wrap.scrollLeft = sel ? Number(sel.getAttribute('data-x')) - wrap.clientWidth / 2 : (wrap.scrollWidth - wrap.clientWidth) / 2;
     },
     // Pantalla que tapa el mapa para pasar el móvil al otro jugador.
     showHandover(first) {
@@ -1272,10 +1350,21 @@
       }).map(cityName);
       const warn = danger.length ? ` ¡Cuidado: hay enemigos dentro de ${danger.join(' y ')}! Échalos o la perderás.` : '';
       const perk = g.factions && g.round === 1 ? ` ${factionText(f)}` : '';
-      ui.overlay(`Turno de ${FACTION_NAMES[f]}`,
-        (first ? `Nueva partida: ${g.players.map(p => FACTION_NAMES[p.faction]).join(' contra ')}. Cada uno empieza con su capital. Gana quien conquiste todas las ciudades enemigas. Empieza ${FACTION_NAMES[f]}.${perk}`
-              : `Ronda ${g.round}. Pasa el móvil a ${FACTION_NAMES[f]}. ${news}${warn}`) + (first ? '' : perk),
-        'Empezar mi turno', FACTION_COLORS[f], () => window.PEGame.focusPlayer());
+      const alone = humans().length === 1; // una sola persona contra la máquina: no hay que pasar el móvil
+      ui.overlay(alone ? `Tu turno: ${FACTION_NAMES[f]}` : `Turno de ${FACTION_NAMES[f]}`,
+        (first ? `Nueva partida: ${g.players.map((p, i) => label(i)).join(' contra ')}. Cada uno empieza con su capital. Gana quien conquiste todas las ciudades enemigas. Empieza ${FACTION_NAMES[f]}.${perk}`
+              : `Ronda ${g.round}. ${alone ? '' : `Pasa el móvil a ${FACTION_NAMES[f]}. `}${news}${warn}`) + (first ? '' : perk),
+        'Empezar mi turno', FACTION_COLORS[f], () => window.PEGame.focusPlayer(), alone); // solo, no hace falta tapar el mapa
+    },
+    // Partida nueva que empieza un bot: se avisa antes de que juegue.
+    showStart(onClose) {
+      const g = state.game, f = factionOf(g.turn);
+      ui.overlay('Nueva partida', `${g.players.map((p, i) => label(i)).join(' contra ')}. Cada uno empieza con su capital. Gana quien conquiste todas las ciudades enemigas. Empieza ${label(g.turn)}.`,
+        'Ver su turno', FACTION_COLORS[f], onClose);
+    },
+    // Las personas ya no tienen ciudades, pero quedan varios bots.
+    showLost() {
+      ui.overlay('Has perdido', 'La máquina ha conquistado todas tus ciudades. ¡Otra vez será!', 'Nueva partida', '#8a7a9a', () => newGame());
     },
     showWinner() {
       const g = state.game;
@@ -1283,7 +1372,7 @@
       const label = online ? 'Volver a mis partidas' : 'Nueva partida';
       if (g.winner < 0) { ui.overlay('Empate', 'No queda ninguna ciudad en pie.', label, '#8a7a9a', again); return; }
       const f = factionOf(g.winner);
-      ui.overlay(`¡Gana ${FACTION_NAMES[f]}${online ? ` (${state.names[g.winner]})` : ''}!`, `Ha conquistado todas las ciudades enemigas en ${g.round} rondas.`,
+      ui.overlay(`¡Gana ${online ? FACTION_NAMES[f] : label(g.winner)}${online ? ` (${state.names[g.winner]})` : ''}!`, `Ha conquistado todas las ciudades enemigas en ${g.round} rondas.`,
         label, FACTION_COLORS[f], again, true);
     },
     // Ventana encima del mapa. opts: { cancel: 'texto', onCancel, input: 'valor inicial', keepMap }
@@ -1322,15 +1411,18 @@
     // Partida nueva en un solo móvil: cuántos jugáis y qué facción lleva cada uno.
     showSetup(onStart) {
       const box = $('setup'), max = 6;
-      let picks = PLAYERS.slice(0, max);
+      let picks = PLAYERS.slice(0, max), bots = picks.map((f, i) => BOTS[i] || '');
+      const WHO = [['', 'Persona'], ['facil', 'Máquina fácil'], ['normal', 'Máquina normal'], ['dificil', 'Máquina difícil']];
       const draw = () => {
-        let h = '<div id="setup-box"><h2>Partida nueva</h2><p>¿Cuántos jugáis en este móvil?</p><div class="row">';
+        let h = '<div id="setup-box"><h2>Partida nueva</h2><p>¿Cuántos jugadores? Cada uno puede ser una persona o la máquina.</p><div class="row">';
         for (let n = 2; n <= max; n++) h += `<button data-n="${n}" class="${n === picks.length ? 'main' : ''}">${n}</button>`;
         h += '</div>';
         picks.forEach((f, i) => {
-          h += `<label>Jugador ${i + 1}<select data-i="${i}">` + FACTION_NAMES.map((n, k) => `<option value="${k}"${k === f ? ' selected' : ''}${picks.includes(k) && k !== f ? ' disabled' : ''}>${n}</option>`).join('') + '</select></label>';
+          h += `<div class="pick"><label>Jugador ${i + 1}<select data-i="${i}">` + FACTION_NAMES.map((n, k) => `<option value="${k}"${k === f ? ' selected' : ''}${picks.includes(k) && k !== f ? ' disabled' : ''}>${n}</option>`).join('') + '</select></label>'
+            + `<label>Lo lleva<select data-b="${i}">` + WHO.map(([v, n]) => `<option value="${v}"${v === (bots[i] || '') ? ' selected' : ''}>${n}</option>`).join('') + '</select></label></div>';
         });
         const big = picks.length >= 5 && !['grande', 'enorme'].includes(state.size), mid = picks.length >= 3 && ['mini', 'pequeno'].includes(state.size);
+        if (bots.every(Boolean)) h += '<p class="small">Tiene que jugar al menos una persona.</p>';
         if (big || mid) h += `<p class="small">Para ${picks.length} jugadores va mejor un mapa ${big ? 'Grande' : 'Mediano'} o más (arriba, en el menú del tamaño).</p>`;
         h += '<div class="row"><button id="setup-cancel">Cancelar</button><button id="setup-go" class="main">Empezar</button></div>';
         h += '<h3>Las facciones</h3>' + picks.map(f => ui.factionCard(f)).join('');
@@ -1341,14 +1433,21 @@
         box.querySelectorAll('button[data-n]').forEach(b => { b.onclick = () => {
           const n = Number(b.dataset.n);
           while (picks.length < n) picks.push([0, 1, 2, 3, 4, 5].find(k => !picks.includes(k)));
-          picks = picks.slice(0, n); draw();
+          picks = picks.slice(0, n);
+          while (bots.length < n) bots.push(bots.length ? 'normal' : ''); // los que se añaden, la máquina
+          bots = bots.slice(0, n); draw();
         }; });
         box.querySelectorAll('select[data-i]').forEach(sel => { sel.onchange = () => { picks[Number(sel.dataset.i)] = Number(sel.value); draw(); }; });
+        box.querySelectorAll('select[data-b]').forEach(sel => { sel.onchange = () => { bots[Number(sel.dataset.b)] = sel.value; draw(); }; });
         $('setup-cancel').onclick = () => { box.hidden = true; ui.onMap(state.map); };
+        $('setup-go').disabled = bots.every(Boolean);
         $('setup-go').onclick = () => {
+          if (bots.every(Boolean)) return;
           box.hidden = true;
           PLAYERS = picks.slice();
           localSet('pe.players', PLAYERS.join(','));
+          BOTS = bots.slice();
+          localSet('pe.bots', BOTS.join(','));
           onStart();
         };
       };
@@ -1397,6 +1496,7 @@
     $('armies').onchange = onMenu('armies', true);
     $('fog').onclick = () => { state.fog = !state.fog; $('fog').classList.toggle('on', state.fog); window.PEGame.selectUnit(null); window.PEGame.applyFog(); };
     $('end').onclick = () => window.PEGame.endTurn();
+    $('bot-skip').onclick = () => { if (window.PEGame) window.PEGame.skip = true; };
     // Tocar el nombre del turno recuerda la ventaja de cada facción de la partida.
     $('turn').onclick = () => {
       const g = state.game;
