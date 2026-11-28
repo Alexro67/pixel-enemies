@@ -15,7 +15,7 @@
     hostigador:  { label: 'Hostigador', text: 'después de atacar puede moverse otra vez, aunque ya se hubiera movido antes' },
     explorador:  { label: 'Explorador', text: 've a 2 casillas' },
     civil:       { label: 'Civil', text: 'no ataca ni contraataca' },
-    antiMontada: { label: 'Antijinetes', text: '+2 de defensa contra tropas montadas' },
+    antiMontada: { label: 'Antijinetes', text: 'defensa doble y +50% de ataque contra tropas montadas' },
     implacable:  { label: 'Implacable', text: 'si mata, puede volver a atacar' },
     sanador:     { label: 'Sanador', text: 'en vez de atacar, cura 3 de vida a tus tropas de al lado' },
     barco:       { label: 'Barco', text: 'navega por el agua y no conquista ciudades' },
@@ -85,33 +85,35 @@
     colono:    { label: 'Colono',    hp: 5,  atk: 0, def: 1, move: 1, range: 1, cost: 6, cls: 'infanteria', skills: ['civil'] },
     miliciano: { label: 'Miliciano', hp: 10, atk: 2, def: 2, move: 1, range: 1, cost: 3, cls: 'infanteria', skills: [] },
     arquero:   { label: 'Arquero',   hp: 10, atk: 2, def: 1, move: 1, range: 2, cost: 5, cls: 'tirador', skills: ['distancia'], tech: 'arqueria' },
-    jinete:    { label: 'Jinete',    hp: 10, atk: 2, def: 1, move: 2, range: 1, cost: 6, cls: 'montada', skills: ['hostigador', 'explorador'], tech: 'equitacion' },
-    espadachin: { label: 'Espadachín', hp: 12, atk: 3, def: 3, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['avanza'], tech: 'forja' },
-    lancero:   { label: 'Lancero',   hp: 10, atk: 2, def: 3, move: 1, range: 1, cost: 6, cls: 'infanteria', skills: ['antiMontada'], tech: 'fortificacion' },
-    caballero: { label: 'Caballero', hp: 15, atk: 4, def: 2, move: 2, range: 1, cost: 12, cls: 'montada', skills: ['implacable', 'avanza'], tech: 'caballeria' },
-    canon:     { label: 'Cañón',     hp: 10, atk: 3, def: 1, move: 1, range: 2, cost: 9, cls: 'maquina', skills: ['distancia', 'pesada', 'salpica'], tech: 'polvora', needs: 'taller' },
-    catapulta: { label: 'Catapulta', hp: 8,  atk: 5, def: 0, move: 1, range: 3, cost: 12, cls: 'maquina', skills: ['distancia', 'pesada', 'sinReplica'], tech: 'ingenieria', needs: 'taller' },
+    jinete:    { label: 'Jinete',    hp: 10, atk: 2, def: 1, move: 2, range: 1, cost: 5, cls: 'montada', skills: ['hostigador', 'explorador', 'carga'], tech: 'equitacion' },
+    espadachin: { label: 'Espadachín', hp: 15, atk: 3, def: 3, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['avanza'], tech: 'forja' },
+    lancero:   { label: 'Lancero',   hp: 12, atk: 2, def: 3, move: 1, range: 1, cost: 6, cls: 'infanteria', skills: ['antiMontada'], tech: 'fortificacion' },
+    caballero: { label: 'Caballero', hp: 15, atk: 4, def: 2, move: 2, range: 1, cost: 11, cls: 'montada', skills: ['implacable', 'carga'], tech: 'caballeria' },
+    canon:     { label: 'Cañón',     hp: 12, atk: 4, def: 1, move: 1, range: 2, cost: 10, cls: 'maquina', skills: ['distancia', 'pesada', 'salpica', 'asedio'], tech: 'polvora', needs: 'taller' },
+    catapulta: { label: 'Catapulta', hp: 10, atk: 4, def: 0, move: 1, range: 3, cost: 10, cls: 'maquina', skills: ['distancia', 'pesada', 'sinReplica', 'asedio'], tech: 'ingenieria', needs: 'taller' },
     monje:     { label: 'Monje',     hp: 8,  atk: 0, def: 1, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['sanador', 'civil'], tech: 'monasterios', needs: 'templo' },
     // Barcos: salen del muelle (o puerto) de la ciudad. "sea" = por dónde navegan; "carry" = tropas que llevan.
     barca:     { label: 'Barca',     hp: 8,  atk: 1, def: 1, move: 3, range: 1, cost: 5,  cls: 'naval', skills: ['barco', 'transporte'], tech: 'pesca', sea: ['rio', 'costa'], carry: 2 },
     carabela:  { label: 'Carabela',  hp: 10, atk: 2, def: 2, move: 4, range: 2, cost: 9,  cls: 'naval', skills: ['barco', 'transporte', 'explorador', 'distancia'], tech: 'astilleros', sea: ['costa', 'mar'], carry: 2 },
     galeon:    { label: 'Galeón de guerra', hp: 20, atk: 4, def: 3, move: 2, range: 2, cost: 18, cls: 'naval', skills: ['barco', 'distancia', 'salpica'], tech: 'armada', sea: ['costa', 'mar'], carry: 0 },
     // Criaturas legendarias: salen del Santuario de las leyendas y solo puede haber una de cada por jugador.
-    lamia:     { label: 'Lamia',     hp: 12, atk: 3, def: 2, move: 2, range: 1, cost: 18, cls: 'infanteria', skills: ['legendaria', 'anfibia', 'encanta'], tech: 'mitos', needs: 'santuario' },
-    gigante:   { label: 'Gigante',   hp: 30, atk: 4, def: 3, move: 1, range: 1, cost: 22, cls: 'coloso', skills: ['legendaria', 'derriba', 'explorador', 'avanza'], tech: 'leyendas', needs: 'santuario' },
-    dragon:    { label: 'Dragón',    hp: 20, atk: 5, def: 2, move: 3, range: 1, cost: 30, cls: 'volador', skills: ['legendaria', 'vuela', 'fuego'], tech: 'leyendas', needs: 'santuario' },
+    lamia:     { label: 'Lamia',     hp: 18, atk: 4, def: 3, move: 2, range: 1, cost: 16, cls: 'infanteria', skills: ['legendaria', 'anfibia', 'encanta'], tech: 'mitos', needs: 'santuario' },
+    gigante:   { label: 'Gigante',   hp: 35, atk: 4, def: 4, move: 1, range: 1, cost: 22, cls: 'coloso', skills: ['legendaria', 'derriba', 'explorador', 'avanza'], tech: 'leyendas', needs: 'santuario' },
+    dragon:    { label: 'Dragón',    hp: 28, atk: 5, def: 3, move: 3, range: 1, cost: 26, cls: 'volador', skills: ['legendaria', 'vuela', 'fuego'], tech: 'leyendas', needs: 'santuario' },
   };
   // Tropas propias de cada facción: solo las recluta esa facción (y solo en las partidas nuevas, con facciones).
   // Salen al final de la partida: cada una pide una tecnología de las últimas del árbol (Alex).
   Object.assign(UNITS, {
-    arcabucero:    { label: 'Arcabucero', hp: 10, atk: 3, def: 2, move: 1, range: 2, cost: 7, cls: 'tirador', skills: ['distancia', 'baluarte'], tech: 'polvora', faction: 0 },
-    contrabandista: { label: 'Contrabandista', hp: 8, atk: 2, def: 1, move: 2, range: 1, cost: 6, cls: 'infanteria', skills: ['vado', 'roba'], tech: 'comercio', faction: 1 },
+    arcabucero:    { label: 'Arcabucero', hp: 12, atk: 3, def: 2, move: 1, range: 2, cost: 8, cls: 'tirador', skills: ['distancia', 'baluarte'], tech: 'polvora', faction: 0 },
+    contrabandista: { label: 'Contrabandista', hp: 12, atk: 3, def: 1, move: 2, range: 1, cost: 7, cls: 'infanteria', skills: ['vado', 'roba'], tech: 'comercio', faction: 1 },
     galeote:       { label: 'Galeote', hp: 16, atk: 3, def: 3, move: 3, range: 1, cost: 10, cls: 'naval', skills: ['barco', 'transporte'], tech: 'armada', sea: ['costa', 'mar'], carry: 1, faction: 2 },
-    cazador:       { label: 'Cazador de dragones', hp: 10, atk: 2, def: 1, move: 1, range: 2, cost: 6, cls: 'tirador', skills: ['distancia', 'matadragones'], tech: 'leyendas', faction: 3 },
-    guardian:      { label: 'Guardián de las cuevas', hp: 14, atk: 2, def: 4, move: 1, range: 1, cost: 7, cls: 'infanteria', skills: ['cuevas'], tech: 'montaneros', faction: 4 },
-    aizkolari:     { label: 'Aizkolari', hp: 12, atk: 5, def: 1, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['avanza'], tech: 'tala', faction: 5 },
+    cazador:       { label: 'Cazador de dragones', hp: 10, atk: 3, def: 1, move: 1, range: 2, cost: 7, cls: 'tirador', skills: ['distancia', 'matadragones'], tech: 'leyendas', faction: 3 },
+    guardian:      { label: 'Guardián de las cuevas', hp: 15, atk: 2, def: 4, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['cuevas'], tech: 'montaneros', faction: 4 },
+    aizkolari:     { label: 'Aizkolari', hp: 12, atk: 4, def: 1, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['avanza'], tech: 'tala', faction: 5 },
   });
   Object.assign(SKILLS, {
+    carga:        { label: 'Carga', text: 'ataca con +50% a tiradores (arqueros...) y máquinas de guerra' },
+    asedio:       { label: 'Asedio', text: 'no le afecta la defensa extra de murallas, fortificaciones ni terreno' },
     avanza:       { label: 'Avanza', text: 'si mata a la tropa que ataca cuerpo a cuerpo, ocupa su casilla' },
     salpica:      { label: 'Salpicadura', text: 'también hace la mitad de daño a los enemigos que están al lado del objetivo' },
     baluarte:     { label: 'Baluarte', text: '+2 de defensa dentro de una ciudad tuya o sobre tu muralla (se suma a lo demás)' },
@@ -988,13 +990,44 @@
   }
   function defenseOf(map, u, game) { return Math.max(0, UNITS[u.type].def + defenseBonus(map, u, game).n); }
   function weak(u) { return u.hp * 2 < UNITS[u.type].hp; } // menos de la mitad de vida
-  // Daño = 3 x ataque - defensa (con el terreno). Herido: 1 menos. Siempre al menos 1.
+  // --- Cuenta del daño (Alex: que la defensa pese tanto como el ataque) ----------------
+  // Fuerza de ataque = ataque x (vida que le queda / vida total). Fuerza de defensa = defensa (con terreno,
+  // fortificación o muralla) x (vida que le queda / vida total). El daño depende de cuánto más fuerte es uno que otro:
+  //   daño = 4,5 x ataque x ataque_fuerza / (ataque_fuerza + defensa_fuerza)
+  // El contraataque se hace con la DEFENSA del que se defiende (las tropas que defienden bien, devuelven bien los golpes).
+  // Así una tropa herida pega y defiende menos, y nadie mata de un golpe a una tropa de su mismo nivel.
+  const COMBAT_K = 4.5;
+  const clsOf = (u) => UNITS[u.type].cls;
+  function attackPower(att, def) {
+    let a = UNITS[att.type].atk;
+    if (has(att, 'antiMontada') && clsOf(def) === 'montada') a *= 1.5;              // el lancero también ataca mejor a los jinetes
+    if (has(att, 'carga') && (clsOf(def) === 'tirador' || clsOf(def) === 'maquina')) a *= 1.5; // la caballería arrolla a tiradores y máquinas
+    if (has(att, 'matadragones') && has(def, 'legendaria')) a *= 2;                 // el cazador de dragones
+    return a;
+  }
+  function defensePower(map, def, att, game) {
+    let d;
+    if (has(att, 'asedio')) { // las máquinas de asedio no se fijan en murallas, fortificaciones ni terreno
+      const b = defenseBonus(map, def, game);
+      d = Math.max(0, UNITS[def.type].def + b.minus);
+    } else d = defenseOf(map, def, game);
+    if (has(def, 'antiMontada') && clsOf(att) === 'montada') d *= 2;
+    return d;
+  }
+  const hpFrac = (u, hp) => Math.max(0, hp === undefined ? u.hp : hp) / UNITS[u.type].hp;
+  // Daño que hace "att" al atacar a "def" (attHp: vida del atacante si no es la de ahora).
   function damage(game, map, att, def, attHp) {
-    const hp = attHp === undefined ? att.hp : attHp;
-    const hurt = hp * 2 < UNITS[att.type].hp ? 1 : 0;
-    const anti = has(def, 'antiMontada') && UNITS[att.type].cls === 'montada' ? 2 : 0;
-    const n = Math.max(1, 3 * UNITS[att.type].atk - defenseOf(map, def, game) - anti - hurt);
-    return has(att, 'matadragones') && has(def, 'legendaria') ? 2 * n : n; // el cazador de dragones, doble a las legendarias
+    const a = attackPower(att, def);
+    if (a <= 0) return 0;
+    const A = a * hpFrac(att, attHp), D = defensePower(map, def, att, game) * hpFrac(def);
+    return Math.max(1, Math.round(COMBAT_K * a * A / (A + D)));
+  }
+  // Contraataque de "def" a "att" cuando a "def" le quedan defHp de vida.
+  function counterDamage(game, map, att, def, defHp) {
+    const d = defensePower(map, def, att, game);
+    if (d <= 0) return 0;
+    const A = attackPower(att, def) * hpFrac(att), D = d * hpFrac(def, defHp);
+    return Math.max(1, Math.round(COMBAT_K * d * D / (A + D)));
   }
   function inRange(att, def) { return M.distance(att.col, att.row, def.col, def.row) <= UNITS[att.type].range; }
 
@@ -1007,7 +1040,7 @@
     const dealt = damage(game, map, att, def);
     const defLeft = def.hp - dealt;
     let back = 0;
-    if (defLeft > 0 && inRange(def, att) && !has(def, 'sinReplica') && !has(def, 'civil')) back = damage(game, map, def, att, defLeft);
+    if (defLeft > 0 && inRange(def, att) && !has(def, 'sinReplica') && !has(def, 'civil')) back = counterDamage(game, map, att, def, defLeft);
     return { dealt: Math.min(dealt, def.hp), back: Math.min(back, att.hp), kills: defLeft <= 0, dies: back >= att.hp,
       burns: fireTargets(game, att, def).map(x => ({ id: x.id, dealt: Math.min(x.hp, fireDamage(game, map, att, x)) })),
       charms: has(att, 'encanta') && defLeft > 0, splash: has(att, 'salpica'),
