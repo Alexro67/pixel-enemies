@@ -44,6 +44,21 @@
   @media (max-width:560px){button,select{font-size:12px;padding:4px 5px;}}
   #code{white-space:nowrap;}
   .res{padding:3px 6px;border:2px solid #3b2a17;font-weight:bold;white-space:nowrap;}
+  /* Oro y comida: saltito al cambiar y cuánto ha cambiado */
+  .res{position:relative;}
+  .res.up{animation:res-up .45s ease-out;} .res.down{animation:res-down .45s ease-out;}
+  @keyframes res-up{30%{transform:scale(1.16);background:#dff0b8;}}
+  @keyframes res-down{30%{transform:scale(.92);background:#f2cdb6;}}
+  .res .delta{position:absolute;left:50%;top:100%;transform:translateX(-50%);font-size:12px;font-weight:bold;pointer-events:none;
+    text-shadow:1px 1px 0 #fff8e6;animation:res-delta 1s ease-out forwards;}
+  .res .delta.up{color:#2f7a3a;} .res .delta.down{color:#b0402f;}
+  @keyframes res-delta{from{opacity:1;margin-top:0;}to{opacity:0;margin-top:12px;}}
+  /* Las ventanas aparecen con un pequeño "pop" */
+  #ov-box,#prefs-box,#net-box,#menu-box{animation:box-in .18s ease-out;}
+  @keyframes box-in{from{transform:scale(.94);opacity:0;}}
+  button{transition:transform .08s;} button:active{transform:scale(.96);}
+  body.noanim .res.up,body.noanim .res.down,body.noanim .res .delta,body.noanim #ov-box,body.noanim #prefs-box,body.noanim #net-box,body.noanim #menu-box{animation:none;}
+  @media (prefers-reduced-motion: reduce){ .res.up,.res.down,.res .delta,#ov-box,#prefs-box,#net-box,#menu-box{animation:none;} }
   #gold{background:#f7ecd0;color:#9a6608;}
   #food{background:#f7ecd0;color:#3a2614;}
   #actions{flex-basis:100%;order:4;display:flex;flex-wrap:wrap;gap:6px;}

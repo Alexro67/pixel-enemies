@@ -27,6 +27,10 @@
   window.PEState = state; // para pruebas desde la consola
   function localGet(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
   function localSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* sin guardado */ } }
+  // Animaciones pequeñas (polvo, brillos, tropas que respiran...). Se pueden quitar en Ajustes.
+  const REDUCE = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
+  function FX() { return localGet('pe.anim', REDUCE ? '0' : '1') === '1'; }
+  const hexColor = (c) => Phaser.Display.Color.HexStringToColor(c).color;
   const factionOf = (owner) => state.game.players[owner].faction;
   const nameOf = (owner) => FACTION_NAMES[factionOf(owner)];
   const sc0 = () => window.PEGame || {};
@@ -129,6 +133,9 @@
       const ball = new T.Pix(6, 6);
       ball.ellipse(3, 3, 2.8, 2.8, null, (u, v) => (u + v < -0.4 ? '#c9ced6' : '#4a4e56'));
       this.addTex('ball', ball.done());
+      const px = new T.Pix(2, 2);
+      px.rect(0, 0, 2, 2, '#ffffff');
+      this.addTex('px', px.done()); // un puntito para el polvo y los brillos
     }
     // Al alejar el zoom, suaviza (se ve mejor); al acercar, píxeles nítidos.
     addTex(key, canvas) {
@@ -242,6 +249,7 @@
 
     drawMap() {
       const map = state.map;
+      if (this.selPulse) { this.selPulse.stop(); this.selPulse = null; }
       if (this.layer) this.layer.destroy(true);
       this.selected = null;
       this.layer = this.add.container(0, 0);
@@ -290,6 +298,8 @@
       this.hlLayer = [];
       this.selectImg = this.add.image(0, 0, 'select').setOrigin(0, 0).setVisible(false).setDepth(999);
       this.layer.add(this.selectImg);
+      // La casilla elegida late despacito.
+      if (FX()) this.selPulse = this.tweens.add({ targets: this.selectImg, alpha: 0.55, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
       this.unitViews = new Map();
       this.cityObjs = [];
       this.layer.sort('depth');
@@ -304,6 +314,7 @@
       const game = state.game, map = state.map;
       this.cityObjs.forEach(o => o.destroy());
       this.cityObjs = [];
+      this.cityImgs = new Map(); this.structImgs = new Map(); // para animarlas (aparecer, saltito)
       // Territorio: velo y borde del color del dueño en las casillas que son suyas.
       for (const t of map.tiles) {
         if (t.hidden) continue;
@@ -353,7 +364,7 @@
           if (!this.textures.exists(key)) this.addTex(key, T.makeTowerCanvas(FACTION_COLORS[f], !!hurt));
         }
         const img = this.add.image(o.x, o.y, key).setOrigin(0, 0).setDepth(t.row + 0.6);
-        this.layer.add(img); this.cityObjs.push(img);
+        this.layer.add(img); this.cityObjs.push(img); this.structImgs.set(R.key(t.col, t.row), img);
         if (hurt) hpTag(o.x + T.W / 2 + 12, o.y + T.TOP + 8, st.hp, t.row + 0.95);
       }
       for (const c of game.cities) {
@@ -366,7 +377,7 @@
         const label = this.add.text(o.x + T.W / 2, o.y + T.TOP + T.H + 2, `${cityName(c)} · Nv ${lvl}`,
           { fontFamily: 'monospace', fontStyle: 'bold', fontSize: '9px', color: f === 1 ? '#2b1d3a' : '#ffffff',
             backgroundColor: FACTION_COLORS[f], padding: { x: 2, y: 0 } }).setResolution(6).setOrigin(0.5, 0.5).setDepth(c.row + 1.7); // por encima del terreno de abajo, pero las tropas de abajo se ven por encima (revisión)
-        this.layer.add([img, label]); this.cityObjs.push(img, label);
+        this.layer.add([img, label]); this.cityObjs.push(img, label); this.cityImgs.set(c.id, img);
       }
       this.layer.sort('depth');
     }
@@ -472,6 +483,7 @@
           const o = T.tileOrigin(m.col, m.row);
           const img = this.add.image(o.x, this.tileY(M.tileAt(map, m.col, m.row)), 'hl_move').setOrigin(0, 0).setDepth(m.row + 0.5);
           this.layer.add(img); this.hlLayer.push(img);
+          this.fadeIn(img, 25 * M.distance(u.col, u.row, m.col, m.row));
         }
         // Colono: una banderita en las casillas azules donde podría fundar.
         this.foundSpots = 0;
@@ -490,6 +502,7 @@
           const txt = this.add.text(o.x + T.W / 2 - 14, o.y + T.TOP + T.H - 12, `-${pv.dealt}` + (pv.back ? ` ↩${pv.back}` : '') + (pv.burns.length ? ` ${pv.splash ? '💥' : '🔥'}${pv.burns.length}` : ''),
             DMG_STYLE).setResolution(6).setOrigin(0.5, 0.5).setDepth(995); // por encima de todo, para que siempre se lea
           this.layer.add([img, txt]); this.hlLayer.push(img, txt);
+          this.fadeIn(img, 60); this.fadeIn(txt, 60);
         }
         // Murallas y torres enemigas que puede golpear.
         this.structTargets = R.structTargets(game, u).filter(s => !this.isHidden(s.col, s.row));
@@ -525,9 +538,13 @@
         if (p.x !== v.x) v.img.setFlipX(p.x < v.x);
         const fromRow = Math.round(v.depth - 0.8);
         v.setDepth(Math.max(fromRow, step.row) + 0.8); this.layer.sort('depth');
+        // Cada paso, un saltito; al pisar, un poco de polvo (o agua).
+        if (FX() && !R.isShip(u) && v.visible) this.tweens.add({ targets: v.img, y: -4, duration: 75, yoyo: true, ease: 'Quad.easeOut' });
         await this.tween({ targets: v, x: p.x, y: p.y, duration: 150, ease: 'Sine.easeInOut' });
+        if (v.visible) this.dust(step.col, step.row, p, 3);
         v.setDepth(step.row + 0.8); this.layer.sort('depth');
       }
+      v.img.y = 0;
       v.setDepth(u.row + 0.8);
       this.applyFog();
       saveGame();
@@ -564,7 +581,7 @@
       const dead = [[def, vd], [att, va]].filter(([u]) => u.hp <= 0)
         .concat(burnViews.filter(({ b }) => !R.unitById(state.game, b.id)).map(({ v }) => [{ hp: 0 }, v]));
       if (dead.length) snd(dead.some(([u]) => u.type && R.isShip(u)) ? 'hundir' : 'muere');
-      await Promise.all(dead.map(([, v]) => this.tween({ targets: v, alpha: 0, y: v.y + 6, duration: 380 })));
+      await Promise.all(dead.map(([u, v]) => this.dieFx(v, u.type && R.isShip(u))));
       if (result.advanced) { // avanza a la casilla del que ha matado
         const p = this.unitPos(result.advanced.col, result.advanced.row);
         va.setDepth(Math.max(va.depth, result.advanced.row + 0.8)); this.layer.sort('depth');
@@ -599,6 +616,7 @@
       if (!ranged) snd(type === 'dragon' ? 'fuego' : 'espada'); else snd('golpe');
       to.img.setTintFill(0xffffff);
       this.time.delayedCall(90, () => to.img.clearTint());
+      this.knock(to, from);
       const t = this.add.text(to.x, to.y - 40, `-${dmg}`, { fontFamily: 'monospace', fontStyle: 'bold', fontSize: '14px',
         color: '#ff5040', stroke: '#1a0a08', strokeThickness: 4 }).setResolution(6).setOrigin(0.5).setDepth(9999);
       this.layer.add(t);
@@ -635,6 +653,81 @@
     unitTypeOf(view) { for (const [id, v] of this.unitViews) if (v === view) { const u = R.unitById(state.game, id); return u && u.type; } return null; }
     tween(cfg) { return new Promise(res => this.tweens.add({ ...cfg, onComplete: () => res() })); }
     wait(ms) { return new Promise(res => this.time.delayedCall(ms, res)); }
+
+    // --- Animaciones pequeñas -------------------------------------------------
+    // Puntitos que salen hacia los lados y se apagan (polvo, humo, hojas, agua).
+    puff(x, y, color, n, up) {
+      if (!FX() || !this.layer) return;
+      n = n || 6;
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + Math.random() * 0.6, d = 6 + Math.random() * 6;
+        const p = this.add.image(x, y, 'px').setTint(color).setDepth(9990).setScale(1 + Math.random() * 0.8);
+        this.layer.add(p);
+        this.tweens.add({ targets: p, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d * 0.45 - (up === undefined ? 3 : up), alpha: 0, scale: 0.4,
+          duration: 380 + Math.random() * 180, ease: 'Quad.easeOut', onComplete: () => p.destroy() });
+      }
+    }
+    // Brillos que suben despacio (subir de nivel, curar, conquistar).
+    sparkle(x, y, color, n) {
+      if (!FX() || !this.layer) return;
+      n = n || 8;
+      for (let k = 0; k < n; k++) {
+        const p = this.add.image(x + (Math.random() - 0.5) * 22, y - Math.random() * 10, 'px').setTint(k % 3 ? color : 0xffffff).setDepth(9991).setScale(1.5);
+        this.layer.add(p);
+        this.tweens.add({ targets: p, y: p.y - 18 - Math.random() * 10, alpha: 0, scale: 0.5, delay: k * 45,
+          duration: 650 + Math.random() * 250, ease: 'Sine.easeOut', onComplete: () => p.destroy() });
+      }
+    }
+    // Polvo al pisar una casilla (en el agua, salpicadura blanca).
+    dust(col, row, p, n) {
+      const t = M.tileAt(state.map, col, row);
+      this.puff(p.x, p.y - 1, t && M.TERRAIN[t.terrain].water ? 0xe8f4ff : 0xc8b48a, n || 5, 2);
+    }
+    // Algo que se acaba de hacer da un botecito (cae desde un poco más arriba).
+    pop(obj, dy) {
+      if (!FX() || !obj) return;
+      const y0 = obj.y;
+      obj.y = y0 - (dy || 5);
+      this.tweens.add({ targets: obj, y: y0, duration: 360, ease: 'Bounce.Out' });
+    }
+    // Algo que sale de la tierra (ciudad nueva, muralla).
+    rise(obj) {
+      if (!FX() || !obj) return;
+      const y0 = obj.y;
+      obj.y = y0 + 8; obj.setAlpha(0);
+      this.tweens.add({ targets: obj, y: y0, alpha: 1, duration: 420, ease: 'Back.Out' });
+    }
+    fadeIn(obj, delay) {
+      if (!FX() || this.replaying) return;
+      obj.setAlpha(0);
+      this.tweens.add({ targets: obj, alpha: 1, duration: 140, delay: delay || 0 });
+    }
+    // El que recibe el golpe se echa un poco hacia atrás.
+    knock(to, from) {
+      if (!FX() || !to.active) return;
+      const x0 = to.x, dx = Math.sign(to.x - from.x) || 1;
+      this.tweens.add({ targets: to, x: x0 + dx * 2, duration: 60, yoyo: true, ease: 'Quad.easeOut', onComplete: () => { if (to.active) to.x = x0; } });
+    }
+    // Morir: se apaga inclinándose un poco hacia atrás (un barco se hunde).
+    dieFx(v, ship) {
+      if (!FX()) return this.tween({ targets: v, alpha: 0, y: v.y + 6, duration: 380 });
+      const dir = v.img.flipX ? 1 : -1;
+      return this.tween({ targets: v, angle: (ship ? 8 : 20) * dir, y: v.y + (ship ? 10 : 6), alpha: 0, duration: 420, ease: 'Quad.easeIn' });
+    }
+    tileFx(t, color, n) { // polvo + botecito en una casilla (construir, camino...)
+      if (!t || t.hidden) return;
+      const i = state.map.tiles.indexOf(t), p = this.unitPos(t.col, t.row);
+      if (i >= 0) this.pop(this.tileImgs[i], 4);
+      this.puff(p.x, p.y - 4, color || 0xc8b48a, n || 7, 4);
+    }
+    cityFx(c, how) {
+      if (!c || this.isHidden(c.col, c.row)) return;
+      const img = this.cityImgs && this.cityImgs.get(c.id), p = this.unitPos(c.col, c.row);
+      if (how === 'rise') { this.rise(img); this.puff(p.x, p.y - 4, 0xc8b48a, 9, 4); }
+      else this.pop(img, 6);
+      if (how === 'nivel') this.sparkle(p.x, p.y - 10, 0xffd84a, 12);
+      if (how === 'conquista') this.sparkle(p.x, p.y - 10, hexColor(FACTION_COLORS[factionOf(c.owner)]), 12);
+    }
 
     endTurn(sure) {
       if (this.busy || state.game.winner !== null || !this.myTurn()) return;
@@ -685,6 +778,7 @@
       if (!city) return;
       snd('fundar');
       this.drawUnits(); this.applyFog(); saveGame(); ui.refreshRes();
+      this.cityFx(city, 'rise');
       this.showTile(M.tileAt(state.map, city.col, city.row));
     }
     // Golpear una muralla o torre enemiga.
@@ -710,6 +804,9 @@
         }
       }
       snd('muro');
+      const st = this.structImgs.get(R.key(s.col, s.row));
+      if (FX() && st) { const x0 = st.x; this.tweens.add({ targets: st, x: x0 + 2, duration: 50, yoyo: true, repeat: 1, onComplete: () => { if (st.active) st.x = x0; } }); }
+      this.puff(to.x, to.y - 10, 0x9a9aa6, 6, 5);
       const t = this.add.text(to.x, to.y - 40, `-${r.dealt}`, { fontFamily: 'monospace', fontStyle: 'bold', fontSize: '14px',
         color: '#ff5040', stroke: '#1a0a08', strokeThickness: 4 }).setResolution(6).setOrigin(0.5).setDepth(9999);
       this.layer.add(t);
@@ -729,6 +826,7 @@
     doDemolish(t, what) {
       if (!this.order({ a: 'derribar', col: t.col, row: t.row, what })) return;
       snd('muro');
+      if (!t.hidden) { const p = this.unitPos(t.col, t.row); this.puff(p.x, p.y - 8, 0x9a9aa6, 10, 6); }
       this.applyFog(); saveGame(); ui.refreshRes();
       this.showTile(t);
     }
@@ -739,7 +837,9 @@
     doDismiss(u) {
       const name = unitName(u);
       if (R.isShip(u) && R.passengers(state.game, u).length) { ui.say('{aviso} Primero baja a tierra a las tropas que lleva.'); return; }
+      const dv = this.unitViews.get(u.id), dp = dv && dv.visible ? { x: dv.x, y: dv.y } : null;
       if (!this.order({ a: 'despedir', u: u.id })) return;
+      if (dp) this.puff(dp.x, dp.y - 10, 0xe9dab4, 8, 6);
       this.drawUnits(); this.applyFog(); saveGame();
       this.selectUnit(null);
     }
@@ -747,18 +847,21 @@
       if (!this.order({ a: kind === 'muralla' ? 'muro' : 'torre', col: t.col, row: t.row })) return;
       snd('construir');
       this.applyFog(); saveGame(); ui.refreshRes();
+      if (!t.hidden) { this.rise(this.structImgs.get(R.key(t.col, t.row))); const p = this.unitPos(t.col, t.row); this.puff(p.x, p.y - 4, 0xc8b48a, 8, 4); }
       this.showTile(t);
     }
     doRepair(t) {
       if (!this.order({ a: 'reparar', col: t.col, row: t.row })) return;
       snd('construir');
       this.applyFog(); saveGame(); ui.refreshRes();
+      if (!t.hidden) { this.pop(this.structImgs.get(R.key(t.col, t.row)), 3); const p = this.unitPos(t.col, t.row); this.puff(p.x, p.y - 6, 0xc8b48a, 6, 4); }
       this.showTile(t);
     }
     doTrade(city, to, at) {
       if (!this.order({ a: 'cambiar', city: city.id, to })) return;
       snd('oro');
       saveGame(); ui.refreshRes();
+      if (!this.isHidden(city.col, city.row)) { const p = this.unitPos(city.col, city.row); this.sparkle(p.x, p.y - 8, 0xffd84a, 7); }
       if (this.replaying) return;
       this.showTile(at || M.tileAt(state.map, city.col, city.row));
       const n = R.ECON.tradeRate;
@@ -768,6 +871,7 @@
       if (!type) return;
       snd('construir');
       this.applyFog(); saveGame(); ui.refreshRes();
+      this.tileFx(t);
       this.showTile(t);
       const city = R.ownerOfTile(state.game, t.col, t.row), b = R.BUILDINGS[type];
       const can = !R.levelUpProblem(state.game, state.map, city);
@@ -776,6 +880,7 @@
       if (!this.order({ a: 'talar', col: t.col, row: t.row })) return;
       snd('construir');
       this.drawMap(); this.drawUnits(); this.applyFog(); saveGame(); ui.refreshRes();
+      this.tileFx(t, 0x4e8a3a, 9); // hojas
       if (this.replaying) return;
       this.showTile(t);
     }
@@ -783,6 +888,7 @@
       if (!this.order({ a: 'road', col: t.col, row: t.row })) return;
       snd('construir');
       this.applyFog(); saveGame(); ui.refreshRes();
+      this.tileFx(t, 0xc8b48a, 5);
       this.showTile(t);
       const n = R.connectedCities(state.game, state.map, state.game.turn).length;
     }
@@ -792,6 +898,7 @@
       if (!ok) return;
       snd(what === 'nivel' ? 'nivel' : 'construir');
       this.applyFog(); saveGame(); ui.refreshRes();
+      this.cityFx(city, what === 'nivel' ? 'nivel' : 'pop');
       this.showTile(M.tileAt(map, city.col, city.row));
     }
     // Barcos con varios muelles libres: primero se elige en cuál sale (tocándolo en el mapa).
@@ -823,6 +930,8 @@
       if (v && !(this.replaying && this.isHidden(u.col, u.row))) {
         v.setScale(0.2);
         this.tweens.add({ targets: v, scale: 1, duration: legend ? 500 : 280, ease: 'Back.Out' });
+        this.dust(u.col, u.row, v, legend ? 10 : 6);
+        if (legend) this.sparkle(v.x, v.y - 14, 0xd86aff, 14);
       }
     }
     // Monje: cura a las tropas de al lado.
@@ -834,6 +943,7 @@
         const x = R.unitById(state.game, h.id), v = this.unitViews.get(h.id);
         if (!x || !v) continue;
         this.refreshUnit(x);
+        if (v.visible) this.sparkle(v.x, v.y - 12, 0x7dff8a, 7);
         const t = this.add.text(v.x, v.y - 40, `+${h.n}`, { fontFamily: 'monospace', fontStyle: 'bold', fontSize: '14px',
           color: '#7dff8a', stroke: '#0a1a08', strokeThickness: 4 }).setResolution(6).setOrigin(0.5).setDepth(9999);
         this.layer.add(t);
@@ -854,6 +964,8 @@
       if (!n) return;
       snd('curar');
       this.refreshUnit(u); saveGame(); ui.refreshRes();
+      const hv = this.unitViews.get(u.id);
+      if (hv && hv.visible) this.sparkle(hv.x, hv.y - 12, 0x7dff8a, 8);
       this.selectUnit(null);
     }
     // Hace una orden (ver R.perform) y la apunta en las órdenes de este turno.
@@ -880,6 +992,7 @@
         const mine = v !== null ? c.owner === v : !isBot(c.owner), lost = v !== null ? from === v : !isBot(from) && isBot(c.owner);
         if (!mine && !lost && this.isHidden(c.col, c.row)) continue;
         snd(lost ? 'perdida' : 'conquista');
+        this.time.delayedCall(0, () => this.cityFx(c, 'conquista')); // cuando ya está dibujada con su nuevo dueño
       }
       alive.forEach((a, i) => {
         if (aliveBefore && aliveBefore[i] && !a) snd('perdida', 0.6);
@@ -1125,6 +1238,18 @@
       const p = g.players[who], inc = R.playerIncome(g, state.map, who);
       $('gold').innerHTML = `${window.PEIcons.img('oro')} ${p.gold} <small>+${inc.oro}</small>`;
       $('food').innerHTML = `${window.PEIcons.img('comida')} ${p.food} <small>+${inc.comida}</small>`;
+      // Si cambia, el número da un saltito y sale cuánto (verde si sube, rojo si baja).
+      const prev = ui.lastRes;
+      ui.lastRes = { g, who, gold: p.gold, food: p.food };
+      if (!prev || prev.g !== g || prev.who !== who || !FX()) return;
+      [['gold', p.gold - prev.gold], ['food', p.food - prev.food]].forEach(([id, d]) => {
+        if (!d) return;
+        const el = $(id);
+        el.classList.remove('up', 'down'); void el.offsetWidth; el.classList.add(d > 0 ? 'up' : 'down');
+        const s = document.createElement('span');
+        s.className = 'delta ' + (d > 0 ? 'up' : 'down'); s.textContent = (d > 0 ? '+' : '') + d;
+        el.appendChild(s);
+      });
     },
     // Una línea corta (casi todo iconos). Lo largo queda detrás del botón ℹ️.
     say(text, more) {
@@ -1640,6 +1765,11 @@
         ['sfx', '{sonido} Efectos de sonido', S.sfx, v => S.setSfx && S.setSfx(v)],
         ['music', '{musica} Música', S.musicOn, v => S.setMusic && S.setMusic(v)],
       ];
+      rows.push(['anim', '{nivel} Animaciones (polvo, brillos, saltitos)', FX(), v => {
+        localSet('pe.anim', v ? '1' : '0');
+        document.body.classList.toggle('noanim', !v);
+        const sc = window.PEGame; if (sc && sc.unitViews && state.game) sc.refreshAll();
+      }]);
       rows.push(['warn', '{pasar} Avisar antes de pasar turno si te queda algo por hacer', localGet('pe.warnEnd', '1') === '1', v => localSet('pe.warnEnd', v ? '1' : '0')]);
       const draw = () => {
         box.innerHTML = '<div id="prefs-box"><h2>Ajustes</h2>' + rows.map(([k, t, on]) => `<button class="pref${on ? ' on' : ''}" data-k="${k}"><span>${window.PEIcons.rich(t)}</span><b>${on ? 'Sí' : 'No'}</b></button>`).join('')
@@ -1750,6 +1880,7 @@
     if (ask) ui.confirmNew(go, () => ui.onMap(state.map)); else go();
   }
   function wireUi() {
+    document.body.classList.toggle('noanim', !FX());
     $('new').onclick = () => newGame(undefined, true);
     $('prefs-btn').onclick = () => ui.showPrefs();
     $('menu-btn').onclick = () => ui.showMenu();
