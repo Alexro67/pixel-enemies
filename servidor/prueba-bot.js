@@ -1,9 +1,9 @@
 // Prueba del bot: varias máquinas juegan entre ellas y se comprueba que todas sus órdenes valen
-// y que repetirlas da lo mismo (así se ve igual en el móvil). Uso: node servidor/prueba-bot.js [mapa] [tamaño] [jugadores] [niveles] [rondas]
+// y que repetirlas da lo mismo (así se ve igual en el móvil). Uso: [T=islas|costas|continente] node servidor/prueba-bot.js [mapa] [tamaño] [jugadores] [niveles] [rondas]
 const M = require('../src/map.js'), R = require('../src/rules.js'), B = require('../src/bot.js');
 const [seed = 'A1', size = 'pequeno', n = '2', lv = 'dificil,facil', maxR = '80'] = process.argv.slice(2);
 const players = [...Array(+n).keys()];
-const map = M.generate({ seed, size, type: 'costas', abundance: 'normal', players: players.length, gen: M.GEN });
+const map = M.generate({ seed, size, type: process.env.T || 'costas', abundance: 'normal', players: players.length, gen: M.GEN });
 let game = R.newGame({ map, players, close: false, army: 'real' });
 const lvls = lv.split(',');
 game.players.forEach((p, i) => { p.bot = lvls[i % lvls.length]; });

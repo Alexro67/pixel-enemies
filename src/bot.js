@@ -2,6 +2,8 @@
 // No hace trampas: juega con las mismas reglas (R.perform) y solo sabe lo que vería un jugador
 // (lo que ven sus tropas y ciudades ahora, y las casillas que ya descubrió).
 // No depende de Phaser: se puede probar con node (ver servidor/prueba-bot.js).
+// Barcos: si no llega andando a ningún enemigo, saca un muelle y carabelas (y algún galeón), explora el mar,
+// lleva tropas a otras islas y las baja lo más cerca posible de la ciudad objetivo.
 (function (root) {
   'use strict';
   const M = root.PEMap || (typeof require !== 'undefined' ? require('./map.js') : null);
@@ -17,10 +19,16 @@
     dificil: { label: 'Difícil', attackRound: 5, armyToAttack: 3, cities: 8, armyPerCity: 2.5, minAttack: 0, misses: 0, strongAt: 0.9, maxArmyPerCity: 9,
       safety: true, moveToAttack: true, roads: true, expand: true, keepFood: 0, focus: true },
   };
-  // Orden en el que investiga (se salta las que aún no puede). En esta versión no usa barcos ni murallas.
+  // Orden en el que investiga (se salta las que aún no puede). No usa murallas.
+  // Si tiene que cruzar el mar, antes va a por Pesca y Astilleros (y Armada, si no es Fácil): ver seaTechs.
   const TECH_PLAN = ['caza', 'lenadores', 'arqueria', 'equitacion', 'mineria', 'molinos', 'escritura', 'fortificacion', 'caballeria',
     'forja', 'gremios', 'monasterios', 'montaneros', 'polvora', 'ingenieria', 'pesca', 'comercio', 'tala', 'mitos', 'leyendas'];
   const NO_RECRUIT = ['colono', 'monje']; // (el colono va aparte)
+  // Barcos que usa: para llevar tropas (y explorar) y para pelear en el mar.
+  const TRANSPORTS = ['carabela', 'galeote'];
+  const WARSHIPS = ['galeon'];
+  // Cuántos barcos quiere cuando tiene que cruzar el mar: para llevar tropas y de guerra.
+  const FLEET = { facil: { transports: 1, warships: 0 }, normal: { transports: 2, warships: 1 }, dificil: { transports: 3, warships: 1 } };
 
   // Juega el turno entero del jugador que tiene el turno. No toca la partida que se le da:
   // trabaja sobre una copia y devuelve las órdenes (la última es pasar turno) y cómo queda todo.
@@ -30,7 +38,7 @@
     R.applyCleared(game, map);
     const me = game.turn, level = LEVELS[game.players[me].bot] || LEVELS.normal;
     const orders = [];
-    const ctx = { game, map, me, level, orders, fields: new Map(), claimed: new Set() };
+    const ctx = { game, map, me, level, orders, fields: new Map(), seaFields: new Map(), claimed: new Set(), shipClaims: new Map() };
     ctx.do = (o) => { const r = R.perform(game, map, o); if (r) orders.push(o); return r; };
     try {
       look(ctx);
@@ -106,6 +114,7 @@
       techOption(ctx, options);
       if (level.roads) roadOption(ctx, options);
       if (level.expand) expandOption(ctx, options);
+      dockOption(ctx, options);
       const ok = options.filter(o => o.cost <= p.gold && (o.cost <= p.gold - keep || o.helpsLevel) && o.score > 0)
         .sort((a, b) => b.score - a.score);
       if (!ok.length) break;
@@ -131,7 +140,11 @@
   }
   function techOption(ctx, out) {
     const { game, map, me } = ctx;
-    const id = TECH_PLAN.find(k => { const pr = R.techProblem(game, me, k); return !pr || pr.startsWith('Te falta oro'); });
+    const can = (k) => { const pr = R.techProblem(game, me, k); return !pr || pr.startsWith('Te falta oro'); };
+    // Para cruzar el mar: primero lo que deja sacar barcos.
+    const sea = seaTechs(ctx).find(can);
+    if (sea) { const cost = R.techCost(game, me, sea); out.push({ score: 40 / cost, cost, o: { a: 'tech', id: sea } }); }
+    const id = TECH_PLAN.find(k => can(k) && k !== sea);
     if (!id) return;
     // Vale más si deja construir algo que ya hay en su territorio.
     let unlocks = 0;
@@ -199,6 +212,9 @@
     const order = (u) => (U[u.type].skills.includes('civil') ? 2 : U[u.type].range > 1 ? 0 : 1);
     const mine = game.units.filter(u => u.owner === me && !R.isShip(u) && !u.aboard).sort((a, b) => order(a) - order(b) || a.id - b.id);
     ctx.plan = warPlan(ctx);
+    // Barcos: primero los que llevan tropas hacia la costa enemiga, y que bajen las tropas que han llegado.
+    ships(ctx, 0);
+    unload(ctx);
     // Dos vueltas: en la segunda, las que aún pueden moverse aprovechan lo que han abierto las demás
     // (por ejemplo, entrar en una ciudad enemiga que se ha quedado vacía).
     for (let pass = 0; pass < 2; pass++) for (const u of mine) {
@@ -208,6 +224,8 @@
       if (x.type === 'colono') { if (!pass) settler(ctx, x); }
       else if (!U[x.type].skills.includes('civil')) soldier(ctx, x);
     }
+    // Y otra vez los barcos: los que se acaban de llenar salen ya.
+    ships(ctx, 1);
   }
   // ¿Atacamos ya? A qué ciudad enemiga vamos todos juntos.
   function warPlan(ctx) {
@@ -216,16 +234,23 @@
     const cap = ctx.myCities.find(c => c.capital) || ctx.myCities[0];
     const invaded = ctx.enemies.some(e => { const o = R.ownerOfTile(game, e.col, e.row); return o && o.owner === me; });
     const go = invaded || (game.round >= level.attackRound && army.length >= level.armyToAttack);
-    let target = null;
-    if (go && cap && ctx.knownCities.length) {
+    let target = null, sea = false;
+    const byLand = cap ? ctx.knownCities.filter(c => field(ctx, cap).has(K(c.col, c.row))) : [];
+    if (go && cap && byLand.length) {
       const f = field(ctx, cap);
-      target = ctx.knownCities.slice().sort((a, b) => (f.get(K(a.col, a.row)) ?? 999) - (f.get(K(b.col, b.row)) ?? 999))[0];
-      if ((field(ctx, cap).get(K(target.col, target.row)) ?? 999) >= 999) target = null; // no se llega andando
+      target = byLand.sort((a, b) => f.get(K(a.col, a.row)) - f.get(K(b.col, b.row)))[0];
     }
+    // Si no se llega andando a ninguna, hay que ir en barco a la más cercana (en línea recta).
+    let seaTarget = cap && !byLand.length && ctx.knownCities.length
+      ? ctx.knownCities.slice().sort((a, b) => dist(a, cap) - dist(b, cap) || a.id - b.id)[0] : null;
+    // Sin ciudades enemigas a la vista y con su isla ya vista: a explorar la tierra de otra isla
+    // (desde el barco no se ven las ciudades de tierra adentro).
+    if (!seaTarget && cap && !byLand.length && frontier(ctx, cap) === null) seaTarget = foreignFrontier(ctx, cap);
+    if (go && !target && seaTarget) { target = seaTarget; sea = true; }
     // ¿Somos más? Entonces no importa tanto perder alguna tropa: hay que romper el frente.
     const foes = ctx.enemies.filter(e => !U[e.type].skills.includes('civil')).length;
     const strong = go && army.length >= Math.max(3, foes * ctx.level.strongAt);
-    return { go, target, army: army.length, strong };
+    return { go, target, sea, seaTarget, army: army.length, strong };
   }
 
   function attackScore(ctx, u, d) {
@@ -298,6 +323,7 @@
     if (onEnemyCity()) return; // se queda para conquistarla al empezar mi próximo turno
     // 2) Moverse: conquistar, atacar, defender, avanzar o explorar.
     look(ctx);
+    if (needsRide(ctx, u) && rideShip(ctx, u)) return;
     const reach = [...R.reachable(game, map, u).values()].filter(d => !d.embark);
     if (!reach.length) return;
     const dest = chooseMove(ctx, u, reach);
@@ -346,7 +372,8 @@
     }
     // d) Ir hacia el objetivo de guerra, o explorar, o esperar cerca de casa.
     let goal = null;
-    if (ctx.plan.go && ctx.plan.target) goal = ctx.plan.target;
+    if (needsRide(ctx, u)) goal = pickupGoal(ctx, u); // ir a la costa, donde espera el barco
+    else if (ctx.plan.go && ctx.plan.target) goal = ctx.plan.target;
     else if (ctx.plan.go || isScout(ctx, u)) goal = frontier(ctx, u);
     if (!goal) {
       // En paz: no quedarse en la casilla de la ciudad (para poder reclutar), pero cerca.
@@ -388,6 +415,20 @@
       const [c, r] = k.split(',').map(Number);
       if (!explored(ctx, c, r)) continue;
       if (M.neighbors(c, r, map.cols, map.rows).some(([a, b]) => M.tileAt(map, a, b) && !explored(ctx, a, b))) best = { col: c, row: r, n };
+    }
+    return best;
+  }
+
+  // La tierra ya vista de otra isla que toca casillas sin descubrir (la más cercana a la capital).
+  function foreignFrontier(ctx, cap) {
+    const { map } = ctx, home = field(ctx, cap);
+    let best = null;
+    for (const t of map.tiles) {
+      const k = K(t.col, t.row);
+      if (!walkable(t) || home.has(k) || !explored(ctx, t.col, t.row)) continue;
+      if (!M.neighbors(t.col, t.row, map.cols, map.rows).some(([a, b]) => M.tileAt(map, a, b) && !explored(ctx, a, b))) continue;
+      const d = dist(t, cap);
+      if (!best || d < best.d) best = { col: t.col, row: t.row, d, explore: true };
     }
     return best;
   }
@@ -453,6 +494,281 @@
     return best && best.s > -4 ? best : null;
   }
 
+  // --- Barcos: cruzar el mar ---------------------------------------------------
+  // ¿Hace falta el mar? Si no llega andando a ninguna ciudad enemiga que conozca
+  // y ya ha visto toda su isla (o sabe de ciudades enemigas al otro lado del agua).
+  function seaWanted(ctx) {
+    const cap = ctx.myCities.find(c => c.capital) || ctx.myCities[0];
+    if (!cap) return false;
+    const f = field(ctx, cap);
+    if (ctx.knownCities.some(c => f.has(K(c.col, c.row)))) return false;
+    if (ctx.knownCities.length) return true;
+    // Aún no ha visto ningún enemigo y ya es hora de atacar: un barco para buscarlo por la costa.
+    return frontier(ctx, cap) === null || ctx.game.round >= ctx.level.attackRound + 6;
+  }
+  function seaTechs(ctx) {
+    if (!seaWanted(ctx)) return [];
+    return ctx.level === LEVELS.facil ? ['pesca', 'astilleros'] : ['pesca', 'astilleros', 'armada'];
+  }
+  // Casillas de agua unidas al mar abierto (como en las reglas: de ahí salen carabelas y galeones).
+  function openSea(map) {
+    if (map._botSea) return map._botSea;
+    const out = new Set(), queue = map.tiles.filter(t => t.terrain === 'mar');
+    queue.forEach(t => out.add(K(t.col, t.row)));
+    for (let qi = 0; qi < queue.length; qi++) for (const [c, r] of M.neighbors(queue[qi].col, queue[qi].row, map.cols, map.rows)) {
+      const t = M.tileAt(map, c, r);
+      if (t && (t.terrain === 'costa' || t.terrain === 'mar') && !out.has(K(c, r))) { out.add(K(c, r)); queue.push(t); }
+    }
+    map._botSea = out;
+    return out;
+  }
+  // Construir un muelle en la costa (que dé al mar) si aún no tiene ninguno.
+  function dockOption(ctx, out) {
+    const { game, map, me } = ctx;
+    if (!R.hasTech(game, me, 'pesca') || !seaWanted(ctx)) return;
+    // (si la ciudad del muelle ya está llena de tropas y faltan barcos, hace falta otro muelle en otra ciudad)
+    const missing = shipsMissing(ctx);
+    if (ctx.myCities.some(c => R.cityDocks(game, map, c, 'carabela').length && (!missing || R.cityUnits(game, c).length < R.cityCapacity(game, map, c)))) return;
+    const sea = openSea(map), cap = ctx.myCities.find(c => c.capital) || ctx.myCities[0];
+    let best = null;
+    for (const c of ctx.myCities) for (const t of R.cityTiles(game, map, c)) {
+      if (t.terrain !== 'costa' || !sea.has(K(t.col, t.row)) || R.cityDocks(game, map, c, 'carabela').length) continue;
+      const opt = R.buildOption(game, map, t);
+      if (!opt || opt.type !== 'muelle' || (opt.problem && !opt.problem.startsWith('Te falta oro'))) continue;
+      const s = 50 / opt.cost - dist(c, cap) * 0.1;
+      if (!best || s > best.score) best = { score: s, cost: opt.cost, helpsLevel: true, o: { a: 'build', col: t.col, row: t.row } };
+    }
+    if (best) { out.push(best); return; }
+    // Ninguna ciudad toca el mar: ampliar el territorio de una hasta la costa.
+    for (const c of ctx.myCities) {
+      if (R.cityDocks(game, map, c, 'carabela').length) continue;
+      const pr = R.expandProblem(game, map, c);
+      if (pr && !String(pr).startsWith('Te falta oro')) continue;
+      if (R.expandTiles(game, map, c).some(t => t.terrain === 'costa' && sea.has(K(t.col, t.row)) && !t.resource))
+        { out.push({ score: 50 / R.ECON.expandCost, cost: R.ECON.expandCost, helpsLevel: true, o: { a: 'ampliar', city: c.id } }); return; }
+    }
+  }
+  const myShips = (ctx) => ctx.game.units.filter(u => u.owner === ctx.me && R.isShip(u)).sort((a, b) => a.id - b.id);
+  const carries = (u) => (U[u.type].carry || 0) > 0;
+  // Reclutar barcos: uno para explorar, o los que hagan falta para llevar tropas, y alguno de guerra.
+  function recruitShip(ctx) {
+    const { game, map, me, level } = ctx;
+    if (!seaWanted(ctx)) return false;
+    const army = game.units.filter(u => u.owner === me && !U[u.type].skills.includes('civil') && !R.isShip(u)).length;
+    if (army < 2) return false;
+    const fleet = FLEET[Object.keys(LEVELS).find(k => LEVELS[k] === level)] || FLEET.normal;
+    const ships = myShips(ctx);
+    const wantT = ctx.knownCities.length ? Math.min(fleet.transports, Math.ceil(army / 3)) : Math.min(fleet.transports, 2);
+    let types = [];
+    if (ships.filter(carries).length < wantT) types = TRANSPORTS;
+    else if (ctx.knownCities.length && ships.filter(u => !carries(u)).length < fleet.warships) types = WARSHIPS;
+    const p = game.players[me];
+    for (const type of types) for (const c of ctx.myCities) {
+      if (R.recruitProblem(game, map, c, type) || R.unitCost(game, me, type) > p.food) continue;
+      if (ctx.do({ a: 'recruit', city: c.id, type })) return true;
+    }
+    return false;
+  }
+  function shipsMissing(ctx) {
+    if (!seaWanted(ctx)) return false;
+    const fleet = FLEET[Object.keys(LEVELS).find(k => LEVELS[k] === ctx.level)] || FLEET.normal;
+    return myShips(ctx).filter(carries).length < (ctx.knownCities.length ? fleet.transports : Math.min(fleet.transports, 2));
+  }
+  // Distancia por agua (para este barco) hasta unas casillas; se guarda durante el turno.
+  function seaField(ctx, ship, goals) {
+    const k = ship.type + ':' + goals.map(g => K(g.col, g.row)).join(';');
+    if (ctx.seaFields.has(k)) return ctx.seaFields.get(k);
+    const map = ctx.map, d = new Map(), queue = [];
+    for (const g of goals) { d.set(K(g.col, g.row), 0); queue.push(g); }
+    for (let qi = 0; qi < queue.length; qi++) {
+      const cur = queue[qi], n = d.get(K(cur.col, cur.row));
+      for (const [c, r] of M.neighbors(cur.col, cur.row, map.cols, map.rows)) {
+        const t = M.tileAt(map, c, r), kk = K(c, r);
+        if (!R.sails(ship, t) || d.has(kk)) continue;
+        d.set(kk, n + 1); queue.push(t);
+      }
+    }
+    ctx.seaFields.set(k, d);
+    return d;
+  }
+  const landFree = (ctx, c, r) => {
+    const t = tile(ctx, c, r), st = R.structAt(ctx.game, c, r);
+    return walkable(t) && !R.unitAt(ctx.game, c, r) && !(st && st.owner !== ctx.me);
+  };
+  // Dónde dejar a las tropas: el agua junto a la tierra más cercana a la ciudad objetivo (y no muy lejos del barco).
+  function landingFor(ctx, ship, dest) {
+    const { map } = ctx;
+    const f = field(ctx, dest), from = seaField(ctx, ship, [ship]), move = U[ship.type].move;
+    let best = null;
+    for (const [k, n] of from) {
+      const [c, r] = k.split(',').map(Number), other = R.unitAt(ctx.game, c, r);
+      if (other && other.id !== ship.id) continue;
+      let land = Infinity;
+      for (const [a, b] of M.neighbors(c, r, map.cols, map.rows)) {
+        const lk = K(a, b);
+        if (f.has(lk) && landFree(ctx, a, b)) land = Math.min(land, f.get(lk));
+      }
+      if (land === Infinity) continue;
+      const s = land * 2 + n / move;
+      if (!best || s < best.s) best = { col: c, row: r, s, land };
+    }
+    return best;
+  }
+  function atLanding(ctx, ship, dest) {
+    const f = field(ctx, dest);
+    return M.neighbors(ship.col, ship.row, ctx.map.cols, ctx.map.rows).some(([a, b]) => f.has(K(a, b)) && landFree(ctx, a, b));
+  }
+  // Dónde esperan los barcos vacíos a las tropas: junto a la costa de su isla, cerca de la capital.
+  function pickupFor(ctx, ship) {
+    const { game, map, me } = ctx;
+    const cap = ctx.myCities.find(c => c.capital) || ctx.myCities[0];
+    if (!cap) return null;
+    const home = field(ctx, cap), from = seaField(ctx, ship, [ship]);
+    // Si ya hay tropas esperando barco, lo más cerca posible de ellas (pueden estar en otra isla suya).
+    const riders = game.units.filter(u => u.owner === me && !R.isShip(u) && !u.aboard && needsRide(ctx, u)).map(u => field(ctx, { col: u.col, row: u.row }));
+    let best = null;
+    for (const [k, n] of from) {
+      const [c, r] = k.split(',').map(Number), other = R.unitAt(game, c, r);
+      if ((other && other.id !== ship.id) || game.buildings[k] || (ctx.shipClaims.has(k) && ctx.shipClaims.get(k) !== ship.id)) continue; // el muelle, libre para sacar más
+      let land = Infinity;
+      for (const [a, b] of M.neighbors(c, r, map.cols, map.rows)) {
+        const o = R.ownerOfTile(game, a, b), lk = K(a, b);
+        if (!walkable(tile(ctx, a, b))) continue;
+        if (riders.length) { for (const f of riders) if (f.has(lk)) land = Math.min(land, f.get(lk)); }
+        else if (home.has(lk) && o && o.owner === me) land = Math.min(land, home.get(lk));
+      }
+      if (land === Infinity) continue;
+      const s = land + n * 0.3 - (n === 0 ? 1 : 0); // si ya está en un buen sitio, se queda
+      if (!best || s < best.s) best = { col: c, row: r, s };
+    }
+    if (best) ctx.shipClaims.set(K(best.col, best.row), ship.id);
+    return best;
+  }
+  // El agua ya vista más cercana que toca agua sin descubrir (para explorar en barco).
+  function seaFrontier(ctx, ship) {
+    const { map } = ctx, move = U[ship.type].move, sight = R.visionOf(map, ship);
+    let best = null;
+    for (const [k, n] of seaField(ctx, ship, [ship])) {
+      if (n === 0) continue;
+      const [c, r] = k.split(',').map(Number);
+      if (!explored(ctx, c, r) || R.unitAt(ctx.game, c, r)) continue;
+      // Cuántas casillas nuevas vería desde allí, por cada turno de viaje.
+      let fresh = 0;
+      for (const t of ring(map, c, r, sight)) if (!explored(ctx, t.col, t.row)) fresh++;
+      if (!fresh) continue;
+      const s = fresh / Math.ceil(n / move) - n * 0.01;
+      if (!best || s > best.s) best = { col: c, row: r, s };
+    }
+    return best;
+  }
+  // Las casillas a esta distancia o menos.
+  function ring(map, col, row, d) {
+    const out = [];
+    for (let r = row - d; r <= row + d; r++) for (let c = col - d; c <= col + d; c++) {
+      const t = M.tileAt(map, c, r);
+      if (t && M.distance(c, r, col, row) <= d) out.push(t);
+    }
+    return out;
+  }
+  // Mover el barco hacia una casilla de agua, sin meterse donde lo hundirían (sobre todo si lleva tropas).
+  function sail(ctx, ship, goal) {
+    const { game, map } = ctx;
+    if (!goal || (goal.col === ship.col && goal.row === ship.row)) return false;
+    const f = seaField(ctx, ship, [goal]), loaded = R.passengers(game, ship).length > 0;
+    const reach = [...R.reachable(game, map, ship).values()].concat([{ col: ship.col, row: ship.row, stay: true }]);
+    let best = null;
+    for (const d of reach) {
+      const n = f.has(K(d.col, d.row)) ? f.get(K(d.col, d.row)) : 999;
+      let s = -n * 3;
+      const t = threat(ctx, ship, d.col, d.row);
+      if (t >= ship.hp) s -= loaded ? 30 : (ctx.plan.strong ? 4 : 12); else s -= t * (loaded ? 0.8 : 0.3);
+      if (d.stay) s -= 0.1;
+      if (!best || s > best.s) best = { d, s };
+    }
+    if (!best || best.d.stay) return false;
+    return !!ctx.do({ a: 'move', u: ship.id, col: best.d.col, row: best.d.row });
+  }
+  // ¿Esta tropa tiene que subir a un barco para llegar a la ciudad objetivo?
+  function needsRide(ctx, u) {
+    const p = ctx.plan;
+    if (!p || !p.go || !p.sea || !p.target || u.aboard || U[u.type].skills.includes('legendaria')) return false;
+    return !field(ctx, p.target).has(K(u.col, u.row));
+  }
+  // Subirse a un barco que tenga sitio y esté a su alcance.
+  function rideShip(ctx, u) {
+    const { game, map } = ctx;
+    const opts = [...R.reachable(game, map, u).values()].filter(d => {
+      const s = d.embark && R.unitById(game, d.embark);
+      return s && carries(s) && !s.moved;
+    });
+    if (!opts.length) return false;
+    opts.sort((a, b) => R.shipRoom(game, R.unitById(game, a.embark)) - R.shipRoom(game, R.unitById(game, b.embark)) || a.embark - b.embark);
+    return !!ctx.do({ a: 'move', u: u.id, col: opts[0].col, row: opts[0].row });
+  }
+  // A dónde van andando las tropas que esperan barco: al barco con sitio más cercano, o al muelle.
+  function pickupGoal(ctx, u) {
+    const { game, map } = ctx;
+    const home = field(ctx, { col: u.col, row: u.row });
+    const touches = (s) => M.neighbors(s.col, s.row, map.cols, map.rows).some(([c, r]) => home.has(K(c, r)));
+    // Solo los barcos que están en la costa de su tierra (no los que andan por ahí).
+    const ships = myShips(ctx).filter(s => carries(s) && R.shipRoom(game, s) > 0 && !s.moved && touches(s));
+    if (ships.length) return ships.sort((a, b) => dist(a, u) - dist(b, u))[0];
+    const docks = ctx.myCities.flatMap(c => R.cityDocks(game, map, c, 'carabela')).filter(touches);
+    return docks.sort((a, b) => dist(a, u) - dist(b, u))[0] || null;
+  }
+  // ¿Siguen viniendo tropas a este barco? (si hay alguna cerca que espera barco, la espera)
+  function waiting(ctx, ship) {
+    const f = field(ctx, ship);
+    return ctx.game.units.some(u => u.owner === ctx.me && !R.isShip(u) && !u.aboard && needsRide(ctx, u) && (f.get(K(u.col, u.row)) ?? 99) <= 3);
+  }
+  function ships(ctx, pass) {
+    const { game } = ctx;
+    for (const s0 of myShips(ctx)) {
+      const s = R.unitById(game, s0.id);
+      if (!s || game.winner !== null || (s.moved && s.acted)) continue;
+      look(ctx);
+      const plan = ctx.plan, loaded = R.passengers(game, s).length;
+      if (loaded) {
+        // Con tropas a bordo: a la costa del objetivo (o de vuelta a casa si ya no hay a dónde ir).
+        const dest = plan.seaTarget || plan.target;
+        if (!s.moved && dest && !atLanding(ctx, s, dest)) {
+          if (R.shipRoom(game, s) > 0 && waiting(ctx, s)) continue; // aún suben más
+          const l = landingFor(ctx, s, dest);
+          if (l) sail(ctx, s, l);
+        } else if (!s.moved && !dest) sail(ctx, s, !ctx.knownCities.length && seaWanted(ctx) ? seaFrontier(ctx, s) : pickupFor(ctx, s));
+        continue;
+      }
+      let goal = null;
+      // Sin saber dónde está el enemigo, el primer barco explora el mar; los demás llevan tropas a explorar tierra.
+      const scout = carries(s) && !ctx.knownCities.length && seaWanted(ctx) && myShips(ctx).find(carries).id === s.id;
+      if (scout) goal = seaFrontier(ctx, s);
+      if (!goal && carries(s) && plan.seaTarget && plan.go) goal = pickupFor(ctx, s);       // a recoger tropas (antes que pelear)
+      if (!pass && !(goal && carries(s) && plan.seaTarget)) attackNow(ctx, s);
+      const x = R.unitById(game, s.id);
+      if (!x || x.moved || x.acted) continue;
+      if (!carries(x) && plan.go && plan.seaTarget) goal = landingFor(ctx, x, plan.seaTarget); // escolta: a la costa enemiga
+      if (goal) sail(ctx, x, goal);
+      if (R.unitById(game, x.id)) attackNow(ctx, x);
+    }
+  }
+  // Las tropas que han llegado en barco bajan a tierra, lo más cerca posible del objetivo.
+  function unload(ctx) {
+    const { game, map, me } = ctx;
+    const dest = ctx.plan.seaTarget || ctx.plan.target;
+    if (!dest) return;
+    const f = field(ctx, dest);
+    for (const u0 of game.units.filter(u => u.owner === me && u.aboard)) {
+      const u = R.unitById(game, u0.id);
+      if (!u || u.moved || !u.aboard) continue;
+      look(ctx);
+      const opts = [...R.reachable(game, map, u).values()].filter(d => f.has(K(d.col, d.row)));
+      if (!opts.length) continue;
+      const score = (d) => { const c = R.cityAt(game, d.col, d.row); return (c && c.owner !== me ? -20 : 0) + f.get(K(d.col, d.row)) * 2 + threat(ctx, u, d.col, d.row) * 0.3 - R.terrainDef(map, u, d.col, d.row, game) * 0.5; };
+      opts.sort((a, b) => score(a) - score(b));
+      ctx.do({ a: 'move', u: u.id, col: opts[0].col, row: opts[0].row });
+    }
+  }
+
   // --- Reclutar ---------------------------------------------------------------
   function recruitAll(ctx) {
     const { game, map, me, level } = ctx;
@@ -460,22 +776,23 @@
     for (let guard = 0; guard < 20; guard++) {
       look(ctx);
       const cities = ctx.myCities.filter(c => !R.unitAt(game, c.col, c.row));
-      if (!cities.length) return;
-      const army = game.units.filter(u => u.owner === me && !U[u.type].skills.includes('civil')).length;
+      const army = game.units.filter(u => u.owner === me && !U[u.type].skills.includes('civil') && !R.isShip(u)).length;
       const settlers = game.units.filter(u => u.owner === me && u.type === 'colono').length;
       // Con comida de sobra, llena las plazas de sus ciudades.
       const wantArmy = p.food > 15 + level.keepFood * 3 ? Math.ceil(ctx.myCities.length * level.maxArmyPerCity) : Math.ceil(ctx.myCities.length * level.armyPerCity + (ctx.plan && ctx.plan.go ? 2 : 0));
       const underAttack = ctx.myCities.some(c => ctx.enemies.some(e => dist(e, c) <= 3 && !U[e.type].skills.includes('civil')));
-      let done = false;
+      let done = !underAttack && recruitShip(ctx);
       // Colonos: si quiere más ciudades, sabe dónde ponerlas y no hay peligro.
-      if (!underAttack && settlers === 0 && ctx.myCities.length < level.cities && army >= Math.min(2, ctx.myCities.length)) {
+      if (!done && cities.length && !underAttack && settlers === 0 && ctx.myCities.length < level.cities && army >= Math.min(2, ctx.myCities.length)) {
         const c = cities.find(x => !R.recruitProblem(game, map, x, 'colono'));
         if (c && hasSpotNear(ctx, c)) done = !!ctx.do({ a: 'recruit', city: c.id, type: 'colono' });
       }
-      if (!done && (army < wantArmy || underAttack)) {
+      if (!done && cities.length && (army < wantArmy || underAttack)) {
         const types = Object.keys(U).filter(k => !U[k].sea && !NO_RECRUIT.includes(k));
         const keepFood = underAttack ? 0 : level.keepFood;
+        const keepDock = shipsMissing(ctx); // deja sitio en las ciudades con muelle para sacar barcos
         for (const c of cities.sort((a, b) => b.level - a.level)) {
+          if (keepDock && R.cityDocks(game, map, c, 'carabela').length && !underAttack) continue;
           const ok = types.filter(k => !R.recruitProblem(game, map, c, k) && R.unitCost(game, me, k) <= p.food - keepFood);
           if (!ok.length) continue;
           const ranged = game.units.filter(u => u.owner === me && U[u.type].range > 1).length;
