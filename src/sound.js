@@ -94,28 +94,69 @@
     try { SFX[name](now + 0.01 + delay); } catch (e) { /* sin sonido */ }
   }
 
-  // --- Música: una melodía medieval corta (modo dórico) que se repite -------------
-  // Cada compás: [melodía (notas por corchea, 0 = silencio, -1 = sigue la anterior), bajo]
-  const SONG = [
+  // --- Música: una pieza medieval de unos 2 minutos, en varias partes, que se repite -------------
+  // Cada compás: [melodía (8 corcheas; 0 = silencio, -1 = sigue la nota anterior), nota del bajo]
+  const A1 = [
     [[62, -1, 65, 67, 69, -1, 67, 65], 50], [[64, -1, 62, 60, 62, -1, -1, 0], 48],
     [[62, -1, 65, 67, 69, -1, 72, 71], 50], [[69, 67, 65, 64, 62, -1, -1, 0], 50],
     [[69, -1, 72, -1, 74, 72, 71, 69], 53], [[67, -1, 65, 67, 69, -1, -1, 0], 48],
     [[65, 67, 69, 65, 64, -1, 60, -1], 46], [[62, -1, 64, 61, 62, -1, -1, 0], 50],
   ];
+  const A2 = [
+    [[62, -1, 65, 67, 69, -1, 67, 65], 50], [[64, 62, 64, 65, 67, -1, -1, 0], 48],
+    [[69, -1, 72, 74, 72, 71, 69, 67], 53], [[65, -1, 64, 62, 64, -1, -1, 0], 45],
+    [[62, 65, 69, -1, 67, 65, 64, 62], 50], [[60, -1, 62, 64, 65, -1, 67, -1], 48],
+    [[69, 67, 65, 64, 62, -1, 61, -1], 45], [[62, -1, -1, -1, 0, 0, 0, 0], 50],
+  ];
+  const B = [ // parte alegre (fa mayor)
+    [[72, -1, 69, 72, 74, -1, 72, 69], 53], [[67, -1, 64, 67, 72, -1, -1, 0], 48],
+    [[70, -1, 69, 67, 65, -1, 67, 69], 46], [[67, -1, -1, 0, 64, 65, 67, -1], 48],
+    [[72, -1, 74, 76, 77, -1, 76, 74], 53], [[72, -1, 69, 67, 69, -1, -1, 0], 50],
+    [[70, 69, 67, 65, 64, -1, 65, 67], 46], [[69, -1, -1, -1, 67, -1, 64, -1], 45],
+  ];
+  const C = [ // parte tranquila: notas largas y el bajo en arpegio
+    [[74, -1, -1, -1, 72, -1, -1, -1], 50], [[69, -1, -1, -1, 67, -1, -1, -1], 48],
+    [[65, -1, -1, -1, 67, -1, 69, -1], 46], [[64, -1, -1, -1, -1, -1, 0, 0], 45],
+    [[74, -1, -1, -1, 76, -1, 77, -1], 50], [[76, -1, 74, -1, 72, -1, -1, -1], 48],
+    [[70, -1, 69, -1, 67, -1, 65, -1], 46], [[64, -1, -1, -1, 61, -1, -1, -1], 45],
+  ];
+  const D = [ // marcha: más ritmo y tambor en cada tiempo
+    [[69, 69, 72, 69, 74, -1, 72, 69], 50], [[67, 67, 69, 67, 65, -1, 64, -1], 48],
+    [[65, 65, 69, 65, 72, -1, 70, 69], 46], [[67, -1, 69, -1, 64, -1, -1, 0], 45],
+    [[69, 69, 72, 69, 74, -1, 77, 76], 50], [[74, -1, 72, -1, 71, -1, 69, -1], 43],
+    [[70, -1, 69, -1, 67, -1, 65, -1], 46], [[62, -1, -1, -1, -1, -1, 0, 0], 50],
+  ];
+  // Orden de las partes y cómo suena cada una (instrumento, tambor, arpegio, voz doble).
+  const PLAN = [
+    { bars: A1, lead: 'square', drum: [0, 4] },
+    { bars: A2, lead: 'square', drum: [0, 4], dbl: true },
+    { bars: B, lead: 'triangle', drum: [0, 3, 4, 6], arp: true },
+    { bars: C, lead: 'triangle', drum: [], arp: true },
+    { bars: D, lead: 'square', drum: [0, 2, 4, 6] },
+    { bars: A2, lead: 'triangle', drum: [0, 4], arp: true },
+    { bars: B, lead: 'square', drum: [0, 3, 4, 6], dbl: true },
+    { bars: A1, lead: 'square', drum: [0, 4] },
+  ];
+  const SONG = PLAN.flatMap(part => part.bars.map(bar => ({ bar, part })));
   const BEAT = 0.24; // segundos por corchea
   let musicOn = false, nextBar = 0, barIdx = 0, timer = null;
-  function scheduleBar(at, [mel, bass]) {
+  function scheduleBar(at, { bar: [mel, bass], part }) {
+    const lv = part.lead === 'triangle' ? 0.3 : 0.18;
     for (let i = 0; i < mel.length; i++) {
       const n = mel[i]; if (n <= 0) continue;
       let len = 1; while (mel[i + len] === -1) len++;
-      tone(at + i * BEAT, { f: N(n), dur: len * BEAT * 0.92, type: 'square', vol: 0.18, bus: musicBus, attack: 0.01 });
+      tone(at + i * BEAT, { f: N(n), dur: len * BEAT * 0.92, type: part.lead, vol: lv, bus: musicBus, attack: 0.01 });
+      if (part.dbl) tone(at + i * BEAT, { f: N(n - 12), dur: len * BEAT * 0.9, type: 'triangle', vol: 0.14, bus: musicBus, attack: 0.01 });
     }
-    for (let k = 0; k < 4; k++) tone(at + k * 2 * BEAT, { f: N(bass - (k % 2 ? 0 : 12)), dur: BEAT * 1.6, type: 'triangle', vol: 0.5, bus: musicBus, attack: 0.01 });
-    // Un tambor suave en el primer y tercer tiempo.
-    [0, 4].forEach(k => {
+    if (part.arp) { // el bajo hace arpegio: fundamental, quinta, octava, quinta
+      [0, 7, 12, 7, 0, 7, 12, 7].forEach((d, k) => tone(at + k * BEAT, { f: N(bass + d), dur: BEAT * 0.9, type: 'triangle', vol: 0.32, bus: musicBus, attack: 0.01 }));
+    } else {
+      for (let k = 0; k < 4; k++) tone(at + k * 2 * BEAT, { f: N(bass - (k % 2 ? 0 : 12)), dur: BEAT * 1.6, type: 'triangle', vol: 0.5, bus: musicBus, attack: 0.01 });
+    }
+    part.drum.forEach(k => {
       const s = ctx.createBufferSource(), flt = ctx.createBiquadFilter(), g = ctx.createGain();
-      s.buffer = noiseBuf; flt.type = 'lowpass'; flt.frequency.value = 300;
-      g.gain.setValueAtTime(0.5, at + k * BEAT); g.gain.exponentialRampToValueAtTime(0.0001, at + k * BEAT + 0.12);
+      s.buffer = noiseBuf; flt.type = 'lowpass'; flt.frequency.value = k % 4 ? 900 : 300;
+      g.gain.setValueAtTime(k % 4 ? 0.25 : 0.5, at + k * BEAT); g.gain.exponentialRampToValueAtTime(0.0001, at + k * BEAT + 0.12);
       s.connect(flt); flt.connect(g); g.connect(musicBus); s.start(at + k * BEAT); s.stop(at + k * BEAT + 0.15);
     });
   }
@@ -124,7 +165,7 @@
     while (nextBar < ctx.currentTime + 1.2) {
       scheduleBar(nextBar, SONG[barIdx % SONG.length]);
       nextBar += 8 * BEAT; barIdx++;
-      if (barIdx % (SONG.length * 2) === 0) nextBar += 8 * BEAT; // un respiro cada dos vueltas
+      if (barIdx % SONG.length === 0) nextBar += 16 * BEAT; // un respiro al acabar la pieza
     }
   }
   function startMusic() {

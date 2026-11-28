@@ -37,10 +37,10 @@
   const isBot = (owner) => !!(state.game && state.game.players[owner] && state.game.players[owner].bot);
   const humans = () => state.game.players.map((p, i) => i).filter(i => !state.game.players[i].bot);
   // Nombre para los carteles: "Irun (máquina)" si lo lleva el bot.
-  // Iconos: lo que da un edificio (🪙+2 🌾+1) y el dibujo de una tropa para los botones.
-  const ICON = { oro: '🪙', comida: '🌾' };
+  // Iconos: lo que da un edificio ({oro}+2 {comida}+1) y el dibujo de una tropa para los botones.
+  const ICON = { oro: '{oro}', comida: '{comida}' };
   const givesIcons = (g) => Object.entries(g).map(([k, v]) => `${ICON[k] || k}+${v}`).join(' ');
-  const RES_ICON = { caza: '🦌', pesca: '🐟', trigo: '🌾', mineral: '⛏️', lena: '🪵' };
+  const RES_ICON = { caza: '{caza}', pesca: '{pesca}', trigo: '{comida}', mineral: '{mineral}', lena: '{lena}' };
   const unitPic = (type, owner) => {
     const sc = window.PEGame, k = `u_${type}_${factionOf(owner)}`;
     return sc && sc.textures && sc.textures.exists(k) ? sc.textures.get(k).getSourceImage().toDataURL() : '';
@@ -192,7 +192,7 @@
         if (!humans().some(i => state.game.players[i].alive)) break;
         const who = state.game.turn;
         ui.onTurn();
-        ui.say(`🤖 ${FACTION_NAMES[factionOf(who)]}...`);
+        ui.say(`{maquina} ${FACTION_NAMES[factionOf(who)]}...`);
         await this.wait(250);
         const start = JSON.parse(JSON.stringify(state.game));
         const res = state.game.players[who].bot === 'tutorial' ? this.passTurn() : window.PEBot.playTurn(state.game, state.map);
@@ -680,7 +680,7 @@
     // --- Acciones de ciudad y de tropa (botones de abajo) -------------------
     doFound(u) {
       const problem = R.foundProblem(state.game, state.map, u);
-      if (problem) { ui.say(`⚠️ ${problem}`); return; }
+      if (problem) { ui.say(`{aviso} ${problem}`); return; }
       const city = this.order({ a: 'found', u: u.id });
       if (!city) return;
       snd('fundar');
@@ -738,7 +738,7 @@
     }
     doDismiss(u) {
       const name = unitName(u);
-      if (R.isShip(u) && R.passengers(state.game, u).length) { ui.say('⚠️ Primero baja a tierra a las tropas que lleva.'); return; }
+      if (R.isShip(u) && R.passengers(state.game, u).length) { ui.say('{aviso} Primero baja a tierra a las tropas que lleva.'); return; }
       if (!this.order({ a: 'despedir', u: u.id })) return;
       this.drawUnits(); this.applyFog(); saveGame();
       this.selectUnit(null);
@@ -807,7 +807,7 @@
       this.layer.sort('depth');
       this.pickDock = { city, type, docks };
       ui.setActions([{ label: 'Cancelar', onClick: () => { this.pickDock = null; this.clearHighlights(); this.showTile(M.tileAt(state.map, city.col, city.row)); } }]);
-      ui.say('⚓ ¿En qué muelle? 👆');
+      ui.say('{barco} ¿En qué muelle? {dedo}');
     }
     doRecruit(city, type, dock) {
       this.pickDock = null;
@@ -1094,20 +1094,20 @@
     bottomHeight() { return $('bottombar').offsetHeight; },
     overlayOpen() { return !$('ov-box').parentNode.hidden || !$('tech').hidden || !$('setup').hidden || !$('menu').hidden || !$('prefs').hidden; },
     onMap(map) {
-      $('code').textContent = map.seed;
+      $('code').innerHTML = window.PEIcons.rich(`{mapa} ${map.seed}`);
       ui.onTurn();
       if (state.me === null) try { history.replaceState(null, '', `?mapa=${map.seed}`); } catch (e) { /* nada */ }
     },
     onTurn() {
       const g = state.game, f = factionOf(g.turn);
       const chip = $('turn');
-      chip.textContent = `🔄${g.round} ${FACTION_NAMES[f]}` + (isBot(g.turn) ? ' 🤖' : '') + (state.names ? ` (${state.names[g.turn]})` : '');
+      chip.innerHTML = window.PEIcons.rich(`{ronda}${g.round} ${FACTION_NAMES[f]}` + (isBot(g.turn) ? ' {maquina}' : '') + (state.names ? ` (${state.names[g.turn]})` : ''));
       chip.style.background = FACTION_COLORS[f];
       chip.style.color = f === 1 ? '#2b1d3a' : '#fff';
       ui.refreshRes();
       ui.setActions([]);
       if (state.me !== null && g.turn !== state.me && g.winner === null)
-        ui.say(`⏳ ${state.names[g.turn]}`);
+        ui.say(`{ronda} ${state.names[g.turn]}`);
       else ui.say('');
       $('end').disabled = (state.me !== null && g.turn !== state.me) || isBot(g.turn);
     },
@@ -1115,17 +1115,17 @@
     refreshRes() {
       const g = state.game, who = state.me !== null ? state.me : isBot(g.turn) && state.viewer !== null && state.viewer !== undefined ? state.viewer : g.turn;
       const p = g.players[who], inc = R.playerIncome(g, state.map, who);
-      $('gold').innerHTML = `🪙 ${p.gold} <small>+${inc.oro}</small>`;
-      $('food').innerHTML = `🌾 ${p.food} <small>+${inc.comida}</small>`;
+      $('gold').innerHTML = `${window.PEIcons.img('oro')} ${p.gold} <small>+${inc.oro}</small>`;
+      $('food').innerHTML = `${window.PEIcons.img('comida')} ${p.food} <small>+${inc.comida}</small>`;
     },
     // Una línea corta (casi todo iconos). Lo largo queda detrás del botón ℹ️.
     say(text, more) {
       const el = $('info');
-      el.textContent = text || '';
+      el.innerHTML = window.PEIcons.rich(text);
       if (!more) return;
       const b = document.createElement('button');
-      b.className = 'more'; b.textContent = 'ℹ️';
-      b.onclick = () => ui.overlay('Detalles', more.replace(/ · /g, '\n'), 'Cerrar', '#4a3563', null, true);
+      b.className = 'more'; b.innerHTML = window.PEIcons.img('info');
+      b.onclick = () => ui.overlay('Detalles', more.replace(/ · /g, '\n'), 'Cerrar', '#8a6a3a', null, true);
       el.appendChild(b);
     },
     // Botones de acción: [{ label, onClick, disabled, main }]
@@ -1136,8 +1136,8 @@
       box.hidden = !list.length;
       for (const a of list) {
         const b = document.createElement('button');
-        if (a.img) { const im = document.createElement('img'); im.src = a.img; im.alt = ''; b.appendChild(im); }
-        b.appendChild(document.createTextNode(a.label));
+        if (a.img) { const im = document.createElement('img'); im.src = a.img; im.alt = ''; im.className = 'unit'; b.appendChild(im); }
+        const sp = document.createElement('span'); sp.innerHTML = window.PEIcons.rich(a.label); b.appendChild(sp);
         if (a.title) b.title = a.title;
         b.disabled = !!a.disabled;
         if (a.main) b.className = 'main';
@@ -1167,8 +1167,8 @@
       if (crew.length) txt += ` · A bordo: ${crew.map(x => R.UNITS[x.type].label).join(', ')}`;
       const actions = [], sc = window.PEGame;
       // Desde el barco se elige a la tropa de a bordo (para bajarla a tierra o curarla).
-      if (u.owner === g.turn) crew.forEach(x => actions.push({ img: unitPic(x.type, x.owner), label: x.moved ? '' : ' ⬇️', title: R.UNITS[x.type].label, main: !x.moved, onClick: () => sc.selectUnit(x) }));
-      if (ship && u.owner === g.turn) actions.push({ img: unitPic(ship.type, ship.owner), label: ' ↩', title: 'Volver al barco', onClick: () => sc.selectUnit(ship) });
+      if (u.owner === g.turn) crew.forEach(x => actions.push({ img: unitPic(x.type, x.owner), label: x.moved ? '' : ' {bajar}', title: R.UNITS[x.type].label, main: !x.moved, onClick: () => sc.selectUnit(x) }));
+      if (ship && u.owner === g.turn) actions.push({ img: unitPic(ship.type, ship.owner), label: ' {volver}', title: 'Volver al barco', onClick: () => sc.selectUnit(ship) });
       if (u.owner === g.turn) {
         const canMove = sc.moves && sc.moves.size, canHit = sc.targets && sc.targets.length;
         if (canMove && canHit) txt += '. Azul: moverse. Rojo: atacar.';
@@ -1177,7 +1177,7 @@
         else if (!R.canDoSomething(g, map, u)) txt += '. Ya ha hecho todo este turno.';
         if (u.type === 'colono') {
           const problem = R.foundProblem(g, map, u);
-          actions.push({ label: problem ? '🚩 ⚠️' : '🚩 Fundar', main: !problem, onClick: () => sc.doFound(u) });
+          actions.push({ label: problem ? '{bandera} {aviso}' : '{bandera} Fundar', main: !problem, onClick: () => sc.doFound(u) });
           const where = sc.foundSpots ? ' Las banderitas marcan dónde sí puedes fundar.'
             : sc.moves && sc.moves.size ? ' Aléjate más: hace falta una casilla sin dueño, con 2 casillas libres hasta tus otras ciudades.' : '';
           let head;
@@ -1186,15 +1186,15 @@
           else head = `Aquí no se puede fundar: ${problem}${where}`;
           txt = `${head} · ${txt}`;
         }
-        actions.push({ label: '👋', title: 'Despedir', onClick: () => sc.askDismiss(u) });
+        actions.push({ label: '{despedir}', title: 'Despedir', onClick: () => sc.askDismiss(u) });
         if (R.has(u, 'sanador')) {
           const problem = R.blessProblem(g, map, u);
-          actions.push({ label: '✨ ❤️', title: 'Curar a los de al lado', main: !problem, disabled: !!problem, onClick: () => sc.doBless(u) });
+          actions.push({ label: '{sanar} {vida}', title: 'Curar a los de al lado', main: !problem, disabled: !!problem, onClick: () => sc.doBless(u) });
           if (problem && !u.acted) txt += ` · ${problem}`;
         }
         if (u.hp < s.hp) {
           const problem = R.healProblem(g, map, u);
-          actions.push({ label: `❤️+${R.healAmount(g, u)} 🌾${R.ECON.healCost}`, title: 'Curar', disabled: !!problem, onClick: () => sc.doHeal(u) });
+          actions.push({ label: `{vida}+${R.healAmount(g, u)} {comida}${R.ECON.healCost}`, title: 'Curar', disabled: !!problem, onClick: () => sc.doHeal(u) });
           if (problem && !u.moved && !u.acted) txt += ` · ${problem}`;
         }
       }
@@ -1204,19 +1204,19 @@
       const di = actions.findIndex(a => a.title === 'Despedir');
       if (di >= 0) actions.push(actions.splice(di, 1)[0]);
       ui.setActions(actions);
-      let short = `${s.label} ❤️${u.hp}/${s.hp} ⚔️${s.atk} 🛡️${R.defenseOf(map, u, g)} 👣${s.move}` + (s.range > 1 ? ` 🎯${s.range}` : '');
-      if (u.charmed) short += ' 💫';
-      if (ship) short = `⛵ ${short}`;
-      if (crew.length) short += ` · ⛵${crew.length}`;
-      if (u.owner === g.turn && !R.canDoSomething(g, map, u)) short += ' ✅';
+      let short = `${s.label} {vida}${u.hp}/${s.hp} {ataque}${s.atk} {defensa}${R.defenseOf(map, u, g)} {mueve}${s.move}` + (s.range > 1 ? ` {alcance}${s.range}` : '');
+      if (u.charmed) short += ' {sanar}';
+      if (ship) short = `{barco} ${short}`;
+      if (crew.length) short += ` · {barco}${crew.length}`;
+      if (u.owner === g.turn && !R.canDoSomething(g, map, u)) short += ' {hecho}';
       if (u.owner !== g.turn) short += ` · ${nameOf(u.owner)}`;
       ui.say(short, txt);
     },
     onTile(t) {
       ui.setActions([]);
       if (!t) { ui.say(''); return; }
-      if (t.black) { ui.say('🌫️'); return; }
-      if (t.hidden) { ui.say(`🌫️ ${M.TERRAIN[t.terrain].label}`, 'Ya la descubriste, pero ahora no la ves: puede haber tropas o edificios que no sabes.'); return; }
+      if (t.black) { ui.say('{niebla}'); return; }
+      if (t.hidden) { ui.say(`{niebla} ${M.TERRAIN[t.terrain].label}`, 'Ya la descubriste, pero ahora no la ves: puede haber tropas o edificios que no sabes.'); return; }
       const gm = state.game, map = state.map, city = R.cityAt(gm, t.col, t.row);
       if (city) { ui.onCity(city); return; }
       const g = R.GROUND[t.terrain];
@@ -1245,7 +1245,7 @@
       if (opt) {
         const bd = R.BUILDINGS[opt.type];
         const locked = bd.tech && !R.hasTech(gm, gm.turn, bd.tech);
-        actions.push({ label: `${bd.label} 🪙${opt.cost}` + (locked ? ' 🔒' : ''), main: !opt.problem, disabled: !!opt.problem, onClick: () => sc.doBuild(t) });
+        actions.push({ label: `${bd.label} {oro}${opt.cost}` + (locked ? ' {candado}' : ''), main: !opt.problem, disabled: !!opt.problem, onClick: () => sc.doBuild(t) });
         txt += Object.keys(bd.gives).length ? ` · ${bd.label}: ${R.givesText(bd.gives)} por turno` + (bd.extra ? ` (${bd.extra})` : '') : ` · ${bd.label}: ${bd.extra}`;
         if (opt.problem) txt += ` · ${opt.problem}`;
       } else if (bigs.length) {
@@ -1253,7 +1253,7 @@
         const shown = bigs.filter(x => R.hasTech(gm, gm.turn, R.BUILDINGS[x.type].tech));
         for (const x of shown) {
           const bd = R.BUILDINGS[x.type];
-          actions.push({ label: `${bd.label} 🪙${x.cost}`, main: !x.problem, disabled: !!x.problem, onClick: () => sc.doBuild(t, x.type) });
+          actions.push({ label: `${bd.label} {oro}${x.cost}`, main: !x.problem, disabled: !!x.problem, onClick: () => sc.doBuild(t, x.type) });
         }
         const first = shown.find(x => !x.problem) || shown[0];
         if (first) txt += ` · ${R.BUILDINGS[first.type].label}: ${R.BUILDINGS[first.type].extra}` + (first.problem ? ` · ${first.problem}` : '');
@@ -1267,41 +1267,41 @@
       if (b === 'mercado' && owner && owner.owner === gm.turn) {
         const E = R.ECON, n = E.tradeRate;
         for (const to of ['oro', 'comida'])
-          actions.push({ label: to === 'oro' ? `🌾${n} → 🪙1` : `🪙${n} → 🌾1`, disabled: !!R.tradeProblem(gm, map, owner, to), onClick: () => sc.doTrade(owner, to, t) });
+          actions.push({ label: to === 'oro' ? `{comida}${n} {flecha} {oro}1` : `{oro}${n} {flecha} {comida}1`, disabled: !!R.tradeProblem(gm, map, owner, to), onClick: () => sc.doTrade(owner, to, t) });
         txt += ` · Te quedan ${E.trades - (owner.trades || 0)} cambios este turno`;
       }
       if (st && st.owner === gm.turn && st.hp < st.max) {
         const problem = R.repairProblem(gm, map, t);
-        actions.push({ label: `🔧 🪙${R.ECON.repairCost}`, title: 'Reparar', main: !problem, disabled: !!problem, onClick: () => sc.doRepair(t) });
+        actions.push({ label: `{construir} {oro}${R.ECON.repairCost}`, title: 'Reparar', main: !problem, disabled: !!problem, onClick: () => sc.doRepair(t) });
       }
       for (const d of R.demolishOptions(gm, map, t)) {
         const problem = R.demolishProblem(gm, map, t, d.what);
-        actions.push({ label: `💥 ${d.label} 🪙${R.ECON.demolishCost}`, title: 'Derribar', disabled: !!problem, onClick: () => sc.askDemolish(t, d) });
+        actions.push({ label: `{derribar} ${d.label} {oro}${R.ECON.demolishCost}`, title: 'Derribar', disabled: !!problem, onClick: () => sc.askDemolish(t, d) });
       }
       if (R.canOfferStruct(gm, map, t)) {
-        const lock = R.hasTech(gm, gm.turn, 'murallas') ? '' : ' 🔒';
+        const lock = R.hasTech(gm, gm.turn, 'murallas') ? '' : ' {candado}';
         for (const kind of ['muralla', 'torre']) {
           const problem = R.structProblem(gm, map, t, kind);
-          actions.push({ label: `${kind === 'muralla' ? '🧱' : '🗼'} 🪙${R.structCost(gm, gm.turn, kind)}${lock}`, title: R.STRUCTS[kind].label, disabled: !!problem, onClick: () => sc.doStruct(t, kind) });
+          actions.push({ label: `${kind === 'muralla' ? '{muralla}' : '{torre}'} {oro}${R.structCost(gm, gm.turn, kind)}${lock}`, title: R.STRUCTS[kind].label, disabled: !!problem, onClick: () => sc.doStruct(t, kind) });
           if (problem && kind === 'torre' && /una torre/.test(problem)) txt += ` · ${problem}`;
         }
       }
       if (R.canOfferFell(gm, map, t) && R.hasTech(gm, gm.turn, 'tala')) {
         const problem = R.fellProblem(gm, map, t);
-        actions.push({ label: `🪓 🪙${R.ECON.fellCost}`, title: 'Talar bosque', disabled: !!problem, onClick: () => sc.doFell(t) });
+        actions.push({ label: `{talar} {oro}${R.ECON.fellCost}`, title: 'Talar bosque', disabled: !!problem, onClick: () => sc.doFell(t) });
         if (problem && !opt) txt += ` · Talar: ${problem}`;
       }
       if (R.canOfferRoad(gm, map, t)) {
         const problem = R.roadProblem(gm, map, t);
-        actions.push({ label: `${t.terrain === 'rio' ? '🌉' : '🛤️'} 🪙${R.roadCost(gm, gm.turn)}` + (R.hasTech(gm, gm.turn, 'caza') ? '' : ' 🔒'), title: t.terrain === 'rio' ? 'Puente' : 'Camino', disabled: !!problem, onClick: () => window.PEGame.doRoad(t) });
+        actions.push({ label: `${t.terrain === 'rio' ? '{puente}' : '{camino}'} {oro}${R.roadCost(gm, gm.turn)}` + (R.hasTech(gm, gm.turn, 'caza') ? '' : ' {candado}'), title: t.terrain === 'rio' ? 'Puente' : 'Camino', disabled: !!problem, onClick: () => window.PEGame.doRoad(t) });
         if (problem && !opt) txt += ` · ${problem}`;
       }
       ui.setActions(actions);
       let short = M.TERRAIN[t.terrain].label;
       if (b) short += ` · ${R.BUILDINGS[b].label}` + (Object.keys(R.BUILDINGS[b].gives).length || R.BUILDINGS[b].big ? ` ${givesIcons(R.buildingGives(gm, map, t))}` : '');
       else if (t.resource) short += ` · ${RES_ICON[t.resource] || ''} ${M.RESOURCE[t.resource].label}`;
-      if (gm.roads[R.key(t.col, t.row)]) short += t.terrain === 'rio' ? ' 🌉' : ' 🛤️';
-      if (st) short += ` · ${st.kind === 'muralla' ? '🧱' : '🗼'} ❤️${st.hp}/${st.max}`;
+      if (gm.roads[R.key(t.col, t.row)]) short += t.terrain === 'rio' ? ' {puente}' : ' {camino}';
+      if (st) short += ` · ${st.kind === 'muralla' ? '{muralla}' : '{torre}'} {vida}${st.hp}/${st.max}`;
       if (owner) short += ` · ${cityName(owner)}`;
       ui.say(short, txt);
     },
@@ -1323,13 +1323,13 @@
         const lvlProblem = R.levelUpProblem(g, map, c);
         if (lvlProblem && lvl < E.maxLevel) txt += ` · ${lvlProblem}`;
         const upgrades = [];
-        if (lvl < E.maxLevel) upgrades.push({ label: `⬆️⭐${lvl + 1} 🪙${E.levelCost(lvl)}` + (R.levelFood(g, lvl) ? ` 🌾${R.levelFood(g, lvl)}` : ''), title: 'Subir de nivel', main: !lvlProblem, disabled: !!lvlProblem, onClick: () => sc.doCity(c, 'nivel') });
-        if (!c.expanded) upgrades.push({ label: `🗺️+ 🪙${E.expandCost}` + (R.hasTech(g, c.owner, E.expandTech) ? '' : ' 🔒'), title: 'Ampliar territorio', disabled: !!R.expandProblem(g, map, c), onClick: () => sc.doCity(c, 'ampliar') });
-        if (!c.fort) upgrades.push({ label: `🛡️ 🪙${R.fortCost(g, c.owner)}` + (R.hasTech(g, c.owner, 'fortificacion') ? '' : ' 🔒'), title: 'Fortificar', disabled: !!R.fortProblem(g, map, c), onClick: () => sc.doCity(c, 'fortificar') });
+        if (lvl < E.maxLevel) upgrades.push({ label: `{subir}{nivel}${lvl + 1} {oro}${E.levelCost(lvl)}` + (R.levelFood(g, lvl) ? ` {comida}${R.levelFood(g, lvl)}` : ''), title: 'Subir de nivel', main: !lvlProblem, disabled: !!lvlProblem, onClick: () => sc.doCity(c, 'nivel') });
+        if (!c.expanded) upgrades.push({ label: `{ampliar} {oro}${E.expandCost}` + (R.hasTech(g, c.owner, E.expandTech) ? '' : ' {candado}'), title: 'Ampliar territorio', disabled: !!R.expandProblem(g, map, c), onClick: () => sc.doCity(c, 'ampliar') });
+        if (!c.fort) upgrades.push({ label: `{defensa} {oro}${R.fortCost(g, c.owner)}` + (R.hasTech(g, c.owner, 'fortificacion') ? '' : ' {candado}'), title: 'Fortificar', disabled: !!R.fortProblem(g, map, c), onClick: () => sc.doCity(c, 'fortificar') });
         // Solo se enseñan las tropas que ya tienes (las demás salen al investigar).
         const list = R.RECRUITABLE.filter(type => (!R.UNITS[type].tech || R.hasTech(g, c.owner, R.UNITS[type].tech)) && !R.factionUnit(g, c.owner, type)).map(type => {
           const problem = R.recruitProblem(g, map, c, type);
-          return { img: unitPic(type, c.owner), label: ` 🌾${R.unitCost(g, c.owner, type)}`, title: R.UNITS[type].label, disabled: !!problem, onClick: () => (R.UNITS[type].sea ? sc.askDock(c, type) : sc.doRecruit(c, type)), problem };
+          return { img: unitPic(type, c.owner), label: ` {comida}${R.unitCost(g, c.owner, type)}`, title: R.UNITS[type].label, disabled: !!problem, onClick: () => (R.UNITS[type].sea ? sc.askDock(c, type) : sc.doRecruit(c, type)), problem };
         });
         const blocked = list.find(x => x.problem && !/comida|Solo se recluta|muelle/.test(x.problem)) || list.find(x => x.problem && /Solo se recluta/.test(x.problem));
         const dockless = list.find(x => x.problem && /muelle/.test(x.problem));
@@ -1337,8 +1337,8 @@
         if (blocked) txt += ` · Reclutar: ${blocked.problem}`;
         ui.setActions(list.concat(upgrades)); // primero las tropas (lo que más se usa)
       }
-      let short = `🏰 ${cityName(c)} ⭐${lvl} 🪙+${inc.oro} 🌾+${inc.comida} 👥${units}/${cap}` + (c.fort ? ' 🛡️' : '');
-      if (occupier && occupier.owner !== c.owner) short += ' ⚠️';
+      let short = `{ciudad} ${cityName(c)} {nivel}${lvl} {oro}+${inc.oro} {comida}+${inc.comida} {tropas}${units}/${cap}` + (c.fort ? ' {defensa}' : '');
+      if (occupier && occupier.owner !== c.owner) short += ' {aviso}';
       if (c.owner !== g.turn) short += ` · ${nameOf(c.owner)}`;
       ui.say(short, txt);
     },
@@ -1457,11 +1457,11 @@
     turnNews(g, who) {
       const out = [];
       for (const e of g.events || []) {
-        if (e.kind === 'conquista' && e.to === who) out.push(['🏰', cityName(R.cityById(g, e.city))]);
-        if (e.kind === 'cobro') out.push(['💰', `+${e.oro}   🌾 +${e.comida}`]);
+        if (e.kind === 'conquista' && e.to === who) out.push(['{ciudad}', cityName(R.cityById(g, e.city))]);
+        if (e.kind === 'cobro') out.push(['{oro}', `+${e.oro}   {comida} +${e.comida}`]);
       }
       const inside = g.cities.filter(c => { const u = c.owner === who && R.unitAt(g, c.col, c.row); return u && u.owner !== who; }).map(cityName);
-      if (inside.length) out.push(['⚠️', `¡Enemigos en ${inside.join(', ')}!`]);
+      if (inside.length) out.push(['{aviso}', `¡Enemigos en ${inside.join(', ')}!`]);
       return out;
     },
     // Partida nueva que empieza un bot: se avisa antes de que juegue.
@@ -1473,7 +1473,7 @@
     // Las personas ya no tienen ciudades, pero quedan varios bots.
     showLost() {
       snd('derrota');
-      ui.overlay('Has perdido', 'La máquina ha conquistado todas tus ciudades. ¡Otra vez será!', 'Nueva partida', '#8a7a9a', () => newGame());
+      ui.overlay('Has perdido', 'La máquina ha conquistado todas tus ciudades. ¡Otra vez será!', 'Nueva partida', '#8a7a6a', () => newGame());
     },
     showWinner() {
       const g = state.game;
@@ -1482,7 +1482,7 @@
       if (state.tutorial) { window.PETutorial.event('win'); return; }
       const v = viewer();
       snd(g.winner >= 0 && (v === null ? !isBot(g.winner) : g.winner === v) ? 'victoria' : 'derrota');
-      if (g.winner < 0) { ui.overlay('Empate', 'No queda ninguna ciudad en pie.', label, '#8a7a9a', again); return; }
+      if (g.winner < 0) { ui.overlay('Empate', 'No queda ninguna ciudad en pie.', label, '#8a7a6a', again); return; }
       const f = factionOf(g.winner);
       ui.overlay(`¡Gana ${online ? FACTION_NAMES[f] : label(g.winner)}${online ? ` (${state.names[g.winner]})` : ''}!`, `Ha conquistado todas las ciudades enemigas en ${g.round} rondas.`,
         label, FACTION_COLORS[f], again, true);
@@ -1498,8 +1498,7 @@
       list.hidden = !(opts.list && opts.list.length);
       for (const [icon, t] of opts.list || []) {
         const li = document.createElement('li');
-        const i = document.createElement('span'); i.className = 'ic'; i.textContent = icon;
-        li.appendChild(i); li.appendChild(document.createTextNode(t)); list.appendChild(li);
+        li.innerHTML = window.PEIcons.rich(`${icon} ${t}`); list.appendChild(li);
       }
       const extra = $('ov-extra');
       extra.hidden = !opts.extra;
@@ -1519,24 +1518,62 @@
     },
     // Menú de inicio: sale al abrir el juego y con el botón ☰.
     showMenu() {
-      const sc = window.PEGame, flags = $('menu-flags');
-      if (sc && sc.textures && !flags.children.length)
-        flags.innerHTML = FACTION_NAMES.map((n, f) => (sc.textures.exists(`flag_${f}`) ? `<img src="${sc.textures.get(`flag_${f}`).getSourceImage().toDataURL()}" alt="${n}">` : '')).join('');
-      $('menu-continue').textContent = state.me !== null || inProgress() ? '▶️ Continuar' : '▶️ Jugar';
-      $('code').textContent = `🗺️ ${state.map ? state.map.seed : ''}`;
+      ui.menuArt();
+      const c = $('menu-continue').querySelector('span') || $('menu-continue');
+      c.textContent = state.me !== null || inProgress() ? 'Continuar' : 'Jugar';
+      $('code').innerHTML = window.PEIcons.rich(`{mapa} ${state.map ? state.map.seed : ''}`);
       $('menu').hidden = false;
+    },
+    // Portada: un trozo de mapa con dos ejércitos frente a frente y un dragón en el cielo.
+    menuArt() {
+      const cv = $('menu-art');
+      if (!cv || cv.dataset.done) return;
+      cv.dataset.done = '1';
+      const W = 300, H = 150, x = cv.getContext('2d');
+      cv.width = W; cv.height = H;
+      x.imageSmoothingEnabled = false;
+      // Cielo de atardecer, sol y montañas lejanas.
+      const sky = x.createLinearGradient(0, 0, 0, 90);
+      sky.addColorStop(0, '#f2a65a'); sky.addColorStop(1, '#f8e3b0');
+      x.fillStyle = sky; x.fillRect(0, 0, W, H);
+      x.fillStyle = '#fff1c2'; x.beginPath(); x.arc(232, 34, 14, 0, 7); x.fill();
+      const ridge = (base, amp, step, color, seed) => {
+        x.fillStyle = color; x.beginPath(); x.moveTo(0, H);
+        for (let i = 0; i <= W; i += step) x.lineTo(i, base - Math.abs(Math.sin(i * 0.05 + seed) * amp) - (i * 7 % 11));
+        x.lineTo(W, H); x.fill();
+      };
+      ridge(58, 22, 6, '#d9a98a', 1); ridge(66, 14, 5, '#b98a72', 3);
+      // Dos filas de casillas del juego.
+      const tile = (terrain, res, v, px, py) => x.drawImage(T.makeTerrainCanvas(terrain, res, v), px, py);
+      const back = ['montana', 'bosque', 'llanura', 'bosque', 'llanura', 'montana'], front = ['llanura', 'llanura', 'bosque', 'llanura', 'llanura', 'costa'];
+      const by = 18, fy = by + T.ROW_STEP;
+      back.forEach((t, i) => tile(t, null, i % 3, i * T.W - 20, by));
+      front.forEach((t, i) => tile(t, i === 2 ? 'caza' : i === 5 ? 'pesca' : null, (i + 1) % 3, i * T.W + T.W / 2 - 20, fy));
+      x.drawImage(T.makeCityCanvas(FACTION_COLORS[0], 2, true, false, R.FACTIONS[0].emblem), 2 * T.W - 20, by);
+      x.drawImage(T.makeCityCanvas(FACTION_COLORS[1], 2, true, false, R.FACTIONS[1].emblem), 4 * T.W - 20, by);
+      // Tropas: los de un color miran a la derecha, los otros a la izquierda.
+      const unit = (type, f, cx, footY, flip, scale = 1) => {
+        const c = U.makeUnitCanvas(type, FACTION_COLORS[f], f), w = c.width * scale, h = c.height * scale;
+        x.save(); x.translate(cx, footY); if (flip) x.scale(-1, 1);
+        x.drawImage(c, -w / 2, -h, w, h); x.restore();
+      };
+      const mid = (row, i) => ({ x: i * T.W + (row ? T.W / 2 : 0) - 20 + T.W / 2, y: (row ? fy : by) + T.TOP + T.H / 2 + 6 });
+      [['caballero', 0, 0], ['espadachin', 1, 0], ['arquero', 0, 1]].forEach(([type, i, row]) => { const p = mid(row ? 0 : 1, i); unit(type, 0, p.x, p.y, false); });
+      [['lancero', 3, 0], ['jinete', 4, 0], ['canon', 5, 1]].forEach(([type, i, row]) => { const p = mid(row ? 0 : 1, i); unit(type, 1, p.x, p.y, true); });
+      unit('gigante', 2, mid(1, 2).x + 4, mid(1, 2).y, true);
+      unit('dragon', 0, 70, 52, false, 0.8);
     },
     hideMenu() { $('menu').hidden = true; },
     // Ajustes: sonido, música, vibración y avisos.
     showPrefs() {
       const S = window.PESound || {}, box = $('prefs');
       const rows = [
-        ['sfx', '🔊 Efectos de sonido', S.sfx, v => S.setSfx && S.setSfx(v)],
-        ['music', '🎵 Música', S.musicOn, v => S.setMusic && S.setMusic(v)],
+        ['sfx', '{sonido} Efectos de sonido', S.sfx, v => S.setSfx && S.setSfx(v)],
+        ['music', '{musica} Música', S.musicOn, v => S.setMusic && S.setMusic(v)],
       ];
-      rows.push(['warn', '⏭️ Avisar antes de pasar turno si te queda algo por hacer', localGet('pe.warnEnd', '1') === '1', v => localSet('pe.warnEnd', v ? '1' : '0')]);
+      rows.push(['warn', '{pasar} Avisar antes de pasar turno si te queda algo por hacer', localGet('pe.warnEnd', '1') === '1', v => localSet('pe.warnEnd', v ? '1' : '0')]);
       const draw = () => {
-        box.innerHTML = '<div id="prefs-box"><h2>Ajustes</h2>' + rows.map(([k, t, on]) => `<button class="pref${on ? ' on' : ''}" data-k="${k}"><span>${t}</span><b>${on ? 'Sí' : 'No'}</b></button>`).join('')
+        box.innerHTML = '<div id="prefs-box"><h2>Ajustes</h2>' + rows.map(([k, t, on]) => `<button class="pref${on ? ' on' : ''}" data-k="${k}"><span>${window.PEIcons.rich(t)}</span><b>${on ? 'Sí' : 'No'}</b></button>`).join('')
           + '<div class="row"><button id="prefs-ok" class="main">Cerrar</button></div></div>';
         box.querySelectorAll('button.pref').forEach(b => { b.onclick = () => {
           const r = rows.find(x => x[0] === b.dataset.k);
@@ -1657,11 +1694,11 @@
       const g = state.game;
       if (!g || ui.overlayOpen() || (window.PEGame && window.PEGame.busy)) return;
       const text = g.factions ? g.players.map(p => factionText(p.faction)).join(' ') : 'Esta partida es de antes de las facciones: nadie tiene ventajas ni tropas propias. Empieza una nueva para tenerlas.';
-      ui.overlay('Las facciones', text, 'Cerrar', '#4a3563', null, true);
+      ui.overlay('Las facciones', text, 'Cerrar', '#8a6a3a', null, true);
     };
     $('techs').onclick = () => { if (state.game && !(window.PEGame && window.PEGame.replaying)) ui.showTechs(); };
     $('code').onclick = () => {
-      ui.overlay('Código de mapa', 'Escribe el código de un mapa para jugar en él. Empieza una partida nueva.', 'Jugar en ese mapa', '#4a3563',
+      ui.overlay('Código de mapa', 'Escribe el código de un mapa para jugar en él. Empieza una partida nueva.', 'Jugar en ese mapa', '#8a6a3a',
         (c) => { if (c && c.trim()) window.PEGame.startGame({ seed: c.trim().toUpperCase().slice(0, 12) }); },
         true, { input: state.map.seed, cancel: 'Cancelar' });
     };
