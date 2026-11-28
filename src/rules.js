@@ -178,7 +178,7 @@
     perLevel: { oro: 1, comida: 1 }, // lo que da cada ciudad por cada nivel, cada turno
     maxLevel: 7,
     levelCost: (level) => 3 * level,    // oro para pasar del nivel "level" al siguiente
-    levelFood: (level) => 2 * level,    // y comida (solo en partidas nuevas: Alex, para que la comida no se acumule)
+    levelFood: (level) => 3 * level,    // y comida (solo en partidas nuevas: Alex, para que la comida no se acumule; 3 desde la revisión)
     levelNeeds: (level) => level,       // edificios que hacen falta en su territorio para subir
     expandCost: 8, expandTech: 'caza',  // ampliar el territorio (un anillo más de casillas): pide esa tecnología
     settlerStep: 3,                     // el colono cuesta 3 más por cada ciudad tuya aparte de la capital y por cada colono tuyo

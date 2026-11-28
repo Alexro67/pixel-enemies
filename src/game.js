@@ -1158,7 +1158,7 @@
       txt += ` · Mueve ${s.move}` + (s.range > 1 ? ` · Alcance ${s.range}` : '');
       txt += ` · Ve a ${R.visionOf(map, u)}`;
       txt += ` · ${R.CLASSES[s.cls].label}` + s.skills.map(k => ` · ${R.SKILLS[k].label}: ${R.SKILLS[k].text}`).join('');
-      if (R.weak(u)) txt += ' · Herido: pega 1 menos';
+      if (R.weak(u)) txt += ' · Herido: pega y defiende menos';
       if (u.charmed) txt += ' · Encantada por una lamia: este turno no puede moverse';
       if (R.has(u, 'cuevas') && u.owner === g.turn && sc0().moves && [...sc0().moves.values()].some(m => m.cave)) txt += ' · Desde esta montaña puede saltar a las otras montañas de tu territorio';
       if (s.sea) txt += ` · Navega por ${s.sea.map(k => M.TERRAIN[k].label.toLowerCase()).join(' y ')}` + (s.carry ? ` · Lleva ${s.carry} tropa${s.carry > 1 ? 's' : ''}` : ' · No lleva tropas');
