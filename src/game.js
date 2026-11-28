@@ -815,9 +815,15 @@
       if (!u) return;
       const legend = R.UNITS[type].skills.includes('legendaria');
       snd(legend ? 'legendaria' : 'reclutar');
-      if (legend && (!this.replaying || !this.isHidden(u.col, u.row)))
+      // (antes un "if" sin terminar dejaba sin dibujar la tropa nueva hasta el turno siguiente)
       this.drawUnits(); this.applyFog(); saveGame(); ui.refreshRes();
       this.selectUnit(null);
+      // La tropa nueva aparece con un saltito, para que se note que ya está.
+      const v = this.unitViews.get(u.id);
+      if (v && !(this.replaying && this.isHidden(u.col, u.row))) {
+        v.setScale(0.2);
+        this.tweens.add({ targets: v, scale: 1, duration: legend ? 500 : 280, ease: 'Back.Out' });
+      }
     }
     // Monje: cura a las tropas de al lado.
     async doBless(u) {
