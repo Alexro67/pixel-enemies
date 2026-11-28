@@ -395,7 +395,7 @@
     let goal = null;
     if (needsRide(ctx, u)) goal = pickupGoal(ctx, u); // ir a la costa, donde espera el barco
     else if (ctx.plan.go && ctx.plan.target) goal = ctx.plan.target;
-    else if (ctx.plan.go || isScout(ctx, u)) goal = frontier(ctx, u);
+    else if (ctx.plan.go || isScout(ctx, u)) goal = frontier(ctx, u, level.focus);
     if (!goal) {
       // En paz: no quedarse en la casilla de la ciudad (para poder reclutar), pero cerca.
       const c = R.cityAt(game, u.col, u.row);
@@ -424,18 +424,23 @@
   function isScout(ctx, u) {
     const { game, me } = ctx;
     const army = game.units.filter(x => x.owner === me && !U[x.type].skills.includes('civil') && !R.isShip(x)).sort((a, b) => U[b.type].move - U[a.type].move || a.id - b.id);
-    return army.length > 1 && army[0].id === u.id;
+    // Difícil: explora desde el principio con su primera tropa (antes esperaba a tener dos).
+    return (army.length > 1 || (ctx.level.focus && game.round >= 2)) && army[0].id === u.id;
   }
   // La casilla descubierta más cercana que toca otra sin descubrir (para explorar).
-  function frontier(ctx, u) {
+  // far (Difícil): prefiere la frontera que se aleja de casa (los enemigos empiezan lejos), no la más cercana.
+  function frontier(ctx, u, far) {
     const { map } = ctx;
     const f = field(ctx, { col: u.col, row: u.row });
+    const home = far && (ctx.myCities.find(c => c.capital) || ctx.myCities[0]);
     let best = null;
     for (const [k, n] of f) {
-      if (n === 0 || (best && n >= best.n)) continue;
+      if (n === 0) continue;
       const [c, r] = k.split(',').map(Number);
+      const score = home ? n - 0.8 * M.distance(c, r, home.col, home.row) : n;
+      if (best && score >= best.score) continue;
       if (!explored(ctx, c, r)) continue;
-      if (M.neighbors(c, r, map.cols, map.rows).some(([a, b]) => M.tileAt(map, a, b) && !explored(ctx, a, b))) best = { col: c, row: r, n };
+      if (M.neighbors(c, r, map.cols, map.rows).some(([a, b]) => M.tileAt(map, a, b) && !explored(ctx, a, b))) best = { col: c, row: r, n, score };
     }
     return best;
   }
