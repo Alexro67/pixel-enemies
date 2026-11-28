@@ -18,7 +18,6 @@
     antiMontada: { label: 'Antijinetes', text: '+2 de defensa contra tropas montadas' },
     implacable:  { label: 'Implacable', text: 'si mata, puede volver a atacar' },
     sanador:     { label: 'Sanador', text: 'en vez de atacar, cura 3 de vida a tus tropas de al lado' },
-    comerciante: { label: 'Comerciante', text: 'en otra ciudad unida por camino a la suya, abre una ruta de comercio' },
     barco:       { label: 'Barco', text: 'navega por el agua y no conquista ciudades' },
     transporte:  { label: 'Transporte', text: 'lleva tropas: llévalas a su casilla para subirlas' },
     legendaria:  { label: 'Legendaria', text: 'sale del Santuario de las leyendas y solo puedes tener una de cada' },
@@ -46,51 +45,39 @@
   };
 
   // --- Tecnologías --------------------------------------------------------
-  // Ramas. Dentro de cada rama hay que ir en orden (de izquierda a derecha), y una
-  // tecnología de nivel N (2 o más) pide tener una ciudad de nivel N.
-  // "after": tecnologías de OTRAS ramas que hacen falta antes (porque lo que da las necesita).
+  // Un árbol (Alex): se empieza con 4 raíces y cada tecnología abre otras. "parent" = la que hace falta antes.
+  // Una tecnología de nivel N (2 o más) pide además tener una ciudad de nivel N.
   // El texto explica lo que no son tropas ni edificios; esos se explican solos (techDetails).
-  const BRANCHES = [
-    { id: 'campo',    label: 'Campo' },
-    { id: 'comercio', label: 'Comercio' },
-    { id: 'monte',    label: 'Monte' },
-    { id: 'armas',    label: 'Armas' },
-    { id: 'caballos', label: 'Caballos' },
-    { id: 'guerra',   label: 'Defensa' },
-    { id: 'mar',      label: 'Mar' },
-    { id: 'saber',    label: 'Saber' },
-  ];
   const TECHS = {
-    caza:          { branch: 'campo',  level: 1, label: 'Caza y caminos',
-                     text: 'Caminos y puentes: 2 oro cada casilla, en tu territorio o en terreno neutral que veas. Ir de camino a camino gasta medio movimiento y el bosque, la montaña o el río no paran a la tropa. Cada ciudad unida por camino a tu capital da +1 oro, y la capital +1 por cada una. Ampliar territorio: 8 oro, la ciudad gana el anillo de casillas libres que la rodea' },
-    molinos:       { branch: 'campo',  level: 2, label: 'Molinos',        text: 'Puedes hacer varios molinos en la misma ciudad. Cada plantación cuenta para todos los molinos que tenga al lado' },
-    gremios:       { branch: 'campo',  level: 3, label: 'Gremios',        text: 'Para subir una ciudad de nivel hace falta 1 edificio menos en su territorio' },
-    comercio:      { branch: 'comercio', level: 3, label: 'Comercio', after: ['caza'],
-                     text: 'En el mercado puedes cambiar 2 comida por 1 oro o 2 oro por 1 comida, 3 veces por turno. El mercader abre una ruta de comercio al llegar a otra ciudad (tuya o de otro) unida por camino a la suya: cada turno, 1 oro para cada ciudad, o 2 si están a más de 4 casillas. Una tropa o muralla de un tercero en el camino la corta. Pide antes Caza y caminos porque las rutas van por camino' },
-    rutas:         { branch: 'comercio', level: 4, label: 'Rutas marítimas', after: ['pesca'],
-                     text: 'Una ruta de comercio vale también por agua: si las dos ciudades tienen muelle o puerto unidos por agua, no hace falta camino. Lleva al mercader en barco hasta la otra ciudad. Pide antes Pesca porque hacen falta muelles y barcos' },
-    lenadores:     { branch: 'monte',  level: 1, label: 'Leñadores',      text: 'Tu infantería gana +1 de defensa en el bosque' },
-    mineria:       { branch: 'monte',  level: 2, label: 'Minería',        text: '' },
-    tala:          { branch: 'monte',  level: 3, label: 'Tala',
-                     text: 'Talar un bosque de tu territorio: 2 oro. Se convierte en llanura para siempre (se pierden los animales o la leña que hubiera) y ahí puedes poner un molino, un mercado, un taller, un templo o el Santuario. No se puede talar con un edificio encima ni con un enemigo' },
-    montaneros:    { branch: 'monte',  level: 4, label: 'Montañeros',     text: 'Todas tus tropas ganan +1 de defensa en la montaña' },
-    arqueria:      { branch: 'armas',  level: 1, label: 'Arquería',       text: '' },
-    forja:         { branch: 'armas',  level: 2, label: 'Forja',          text: 'Con el taller, los demás edificios de esa ciudad cuestan 1 oro menos' },
-    polvora:       { branch: 'armas',  level: 3, label: 'Pólvora',        text: 'El cañón solo se recluta en ciudades con taller (por eso Forja va antes)' },
-    ingenieria:    { branch: 'armas',  level: 4, label: 'Ingeniería',     text: 'La catapulta solo se recluta en ciudades con taller' },
-    equitacion:    { branch: 'caballos', level: 1, label: 'Equitación',   text: '' },
-    caballeria:    { branch: 'caballos', level: 2, label: 'Caballería',   text: '' },
-    fortificacion: { branch: 'guerra', level: 1, label: 'Fortificación',  text: 'Fortificar una ciudad: 5 oro, la tropa que la defiende gana +2 de defensa (no se suma al terreno ni a la muralla: cuenta la mayor)' },
-    murallas:      { branch: 'guerra', level: 2, label: 'Murallas',
+    caza:          { level: 1, label: 'Caza y caminos',
+                     text: 'Caminos y puentes: 2 oro cada casilla, en tu territorio o en terreno neutral que veas. Ir de camino a camino gasta medio movimiento y el bosque, la montaña o el río no paran a la tropa. Cada ciudad unida por camino a tu capital da +1 oro. Ampliar territorio: 8 oro, la ciudad gana el anillo de casillas libres que la rodea' },
+    equitacion:    { parent: 'caza', level: 2, label: 'Equitación', text: '' },
+    caballeria:    { parent: 'equitacion', level: 3, label: 'Caballería', text: '' },
+    fortificacion: { parent: 'equitacion', level: 3, label: 'Fortificación', text: 'Fortificar una ciudad: 5 oro, la tropa que la defiende gana +2 de defensa (no se suma al terreno ni a la muralla: cuenta la mayor)' },
+    murallas:      { parent: 'fortificacion', level: 4, label: 'Murallas',
                      text: 'Muralla: 4 oro por casilla, 30 de vida; el enemigo no puede pasar y tu tropa encima gana +2 de defensa. Torre de vigía: 7 oro, 20 de vida, ve a 3 casillas, una por cada ciudad que tengas. Las dos se hacen en tu territorio o en terreno neutral que veas (no en el agua) y se reparan por 2 oro' },
-    pesca:         { branch: 'mar',    level: 1, label: 'Pesca',          text: 'Los barcos salen del muelle o del puerto de la ciudad que los recluta' },
-    astilleros:    { branch: 'mar',    level: 2, label: 'Astilleros',     text: 'La carabela sale de un muelle o puerto de costa (no de río)' },
-    armada:        { branch: 'mar',    level: 4, label: 'Armada',         text: '' },
-    escritura:     { branch: 'saber',  level: 1, label: 'Escritura',      text: 'Todas las demás tecnologías te cuestan 1 oro menos' },
-    monasterios:   { branch: 'saber',  level: 2, label: 'Monasterios',    text: 'Tus tropas heridas que estén en el territorio de una ciudad con templo se curan 2 de vida solas al empezar tu turno. El monje solo se recluta en ciudades con templo' },
-    mitos:         { branch: 'saber',  level: 3, label: 'Mitos',          text: 'Las criaturas legendarias solo se reclutan en el Santuario, y solo puedes tener una de cada a la vez' },
-    leyendas:      { branch: 'saber',  level: 4, label: 'Leyendas',       text: 'Se reclutan en el Santuario de las leyendas (por eso Mitos va antes)' },
+    molinos:       { parent: 'caza', level: 2, label: 'Molinos', text: 'Puedes hacer varios molinos en la misma ciudad. Cada plantación cuenta para todos los molinos que tenga al lado' },
+    gremios:       { parent: 'molinos', level: 3, label: 'Gremios', text: 'Para subir una ciudad de nivel hace falta 1 edificio menos en su territorio' },
+    comercio:      { parent: 'molinos', level: 3, label: 'Comercio', text: 'Toca el mercado para cambiar 4 de comida por 1 de oro o 4 de oro por 1 de comida, 3 veces por turno en cada mercado' },
+    lenadores:     { level: 1, label: 'Leñadores', text: 'Tu infantería gana +1 de defensa en el bosque' },
+    arqueria:      { parent: 'lenadores', level: 2, label: 'Arquería', text: '' },
+    tala:          { parent: 'arqueria', level: 3, label: 'Tala',
+                     text: 'Talar un bosque de tu territorio: 2 oro. Se convierte en llanura para siempre (se pierden los animales o la leña que hubiera) y ahí puedes poner un molino, un mercado, un taller, un templo o el Santuario. No se puede talar con un edificio encima ni con un enemigo' },
+    mineria:       { parent: 'lenadores', level: 2, label: 'Minería', text: '' },
+    forja:         { parent: 'mineria', level: 3, label: 'Forja', text: 'Con el taller, los demás edificios de esa ciudad cuestan 1 oro menos' },
+    polvora:       { parent: 'forja', level: 4, label: 'Pólvora', text: 'El cañón solo se recluta en ciudades con taller' },
+    ingenieria:    { parent: 'forja', level: 4, label: 'Ingeniería', text: 'La catapulta solo se recluta en ciudades con taller' },
+    montaneros:    { parent: 'mineria', level: 3, label: 'Montañeros', text: 'Todas tus tropas ganan +1 de defensa en la montaña' },
+    pesca:         { level: 1, label: 'Pesca', text: 'Los barcos salen del muelle o del puerto de la ciudad que los recluta' },
+    astilleros:    { parent: 'pesca', level: 2, label: 'Astilleros', text: 'La carabela solo sale de un muelle de costa (no de río ni de un puerto pesquero)' },
+    armada:        { parent: 'astilleros', level: 3, label: 'Armada', text: 'El galeón solo sale de un muelle de costa' },
+    escritura:     { level: 1, label: 'Escritura', text: 'Todas las demás tecnologías te cuestan 1 oro menos' },
+    monasterios:   { parent: 'escritura', level: 2, label: 'Monasterios', text: 'Tus tropas heridas que estén en el territorio de una ciudad con templo se curan 2 de vida solas al empezar tu turno. El monje solo se recluta en ciudades con templo' },
+    mitos:         { parent: 'monasterios', level: 3, label: 'Mitos', text: 'Las criaturas legendarias solo se reclutan en el Santuario, y solo puedes tener una de cada a la vez' },
+    leyendas:      { parent: 'mitos', level: 4, label: 'Leyendas', text: 'Se reclutan en el Santuario de las leyendas' },
   };
+  // Las raíces del árbol (las que no piden nada antes). Se guardan como "ramas" para lo que ya las usaba.
+  const BRANCHES = Object.keys(TECHS).filter(k => !TECHS[k].parent).map(k => ({ id: k, label: TECHS[k].label }));
   const TECH_COST = [0, 3, 5, 8, 12]; // por nivel de la tecnología
 
   // --- Tropas (cifras del documento de diseño) ----------------------------
@@ -99,33 +86,34 @@
     miliciano: { label: 'Miliciano', hp: 10, atk: 2, def: 2, move: 1, range: 1, cost: 3, cls: 'infanteria', skills: [] },
     arquero:   { label: 'Arquero',   hp: 10, atk: 2, def: 1, move: 1, range: 2, cost: 5, cls: 'tirador', skills: ['distancia'], tech: 'arqueria' },
     jinete:    { label: 'Jinete',    hp: 10, atk: 2, def: 1, move: 2, range: 1, cost: 6, cls: 'montada', skills: ['hostigador', 'explorador'], tech: 'equitacion' },
-    espadachin: { label: 'Espadachín', hp: 12, atk: 3, def: 3, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: [], tech: 'forja' },
+    espadachin: { label: 'Espadachín', hp: 12, atk: 3, def: 3, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['avanza'], tech: 'forja' },
     lancero:   { label: 'Lancero',   hp: 10, atk: 2, def: 3, move: 1, range: 1, cost: 6, cls: 'infanteria', skills: ['antiMontada'], tech: 'fortificacion' },
-    caballero: { label: 'Caballero', hp: 15, atk: 4, def: 2, move: 2, range: 1, cost: 12, cls: 'montada', skills: ['implacable'], tech: 'caballeria' },
-    canon:     { label: 'Cañón',     hp: 10, atk: 3, def: 1, move: 1, range: 2, cost: 9, cls: 'maquina', skills: ['distancia', 'pesada'], tech: 'polvora', needs: 'taller' },
+    caballero: { label: 'Caballero', hp: 15, atk: 4, def: 2, move: 2, range: 1, cost: 12, cls: 'montada', skills: ['implacable', 'avanza'], tech: 'caballeria' },
+    canon:     { label: 'Cañón',     hp: 10, atk: 3, def: 1, move: 1, range: 2, cost: 9, cls: 'maquina', skills: ['distancia', 'pesada', 'salpica'], tech: 'polvora', needs: 'taller' },
     catapulta: { label: 'Catapulta', hp: 8,  atk: 5, def: 0, move: 1, range: 3, cost: 12, cls: 'maquina', skills: ['distancia', 'pesada', 'sinReplica'], tech: 'ingenieria', needs: 'taller' },
     monje:     { label: 'Monje',     hp: 8,  atk: 0, def: 1, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['sanador', 'civil'], tech: 'monasterios', needs: 'templo' },
-    mercader:  { label: 'Mercader',  hp: 5,  atk: 0, def: 1, move: 1, range: 1, cost: 5, cls: 'infanteria', skills: ['comerciante', 'civil'], tech: 'comercio', needs: 'mercado' },
     // Barcos: salen del muelle (o puerto) de la ciudad. "sea" = por dónde navegan; "carry" = tropas que llevan.
     barca:     { label: 'Barca',     hp: 8,  atk: 1, def: 1, move: 3, range: 1, cost: 5,  cls: 'naval', skills: ['barco', 'transporte'], tech: 'pesca', sea: ['rio', 'costa'], carry: 2 },
-    carabela:  { label: 'Carabela',  hp: 10, atk: 2, def: 2, move: 4, range: 1, cost: 9,  cls: 'naval', skills: ['barco', 'transporte', 'explorador'], tech: 'astilleros', sea: ['costa', 'mar'], carry: 2 },
-    galeon:    { label: 'Galeón de guerra', hp: 20, atk: 4, def: 3, move: 2, range: 2, cost: 18, cls: 'naval', skills: ['barco', 'distancia'], tech: 'armada', sea: ['costa', 'mar'], carry: 0 },
+    carabela:  { label: 'Carabela',  hp: 10, atk: 2, def: 2, move: 4, range: 2, cost: 9,  cls: 'naval', skills: ['barco', 'transporte', 'explorador', 'distancia'], tech: 'astilleros', sea: ['costa', 'mar'], carry: 2 },
+    galeon:    { label: 'Galeón de guerra', hp: 20, atk: 4, def: 3, move: 2, range: 2, cost: 18, cls: 'naval', skills: ['barco', 'distancia', 'salpica'], tech: 'armada', sea: ['costa', 'mar'], carry: 0 },
     // Criaturas legendarias: salen del Santuario de las leyendas y solo puede haber una de cada por jugador.
     lamia:     { label: 'Lamia',     hp: 12, atk: 3, def: 2, move: 2, range: 1, cost: 18, cls: 'infanteria', skills: ['legendaria', 'anfibia', 'encanta'], tech: 'mitos', needs: 'santuario' },
-    gigante:   { label: 'Gigante',   hp: 30, atk: 4, def: 3, move: 1, range: 1, cost: 22, cls: 'coloso', skills: ['legendaria', 'derriba', 'explorador'], tech: 'leyendas', needs: 'santuario' },
+    gigante:   { label: 'Gigante',   hp: 30, atk: 4, def: 3, move: 1, range: 1, cost: 22, cls: 'coloso', skills: ['legendaria', 'derriba', 'explorador', 'avanza'], tech: 'leyendas', needs: 'santuario' },
     dragon:    { label: 'Dragón',    hp: 20, atk: 5, def: 2, move: 3, range: 1, cost: 30, cls: 'volador', skills: ['legendaria', 'vuela', 'fuego'], tech: 'leyendas', needs: 'santuario' },
   };
   // Tropas propias de cada facción: solo las recluta esa facción (y solo en las partidas nuevas, con facciones).
-  // Salen al final de la partida: cada una pide la última tecnología de una rama (Alex).
+  // Salen al final de la partida: cada una pide una tecnología de las últimas del árbol (Alex).
   Object.assign(UNITS, {
-    arcabucero:    { label: 'Arcabucero', hp: 10, atk: 3, def: 2, move: 1, range: 2, cost: 7, cls: 'tirador', skills: ['distancia', 'baluarte'], tech: 'ingenieria', faction: 0 },
-    contrabandista: { label: 'Contrabandista', hp: 8, atk: 2, def: 1, move: 2, range: 1, cost: 6, cls: 'infanteria', skills: ['vado', 'roba'], tech: 'rutas', faction: 1 },
+    arcabucero:    { label: 'Arcabucero', hp: 10, atk: 3, def: 2, move: 1, range: 2, cost: 7, cls: 'tirador', skills: ['distancia', 'baluarte'], tech: 'polvora', faction: 0 },
+    contrabandista: { label: 'Contrabandista', hp: 8, atk: 2, def: 1, move: 2, range: 1, cost: 6, cls: 'infanteria', skills: ['vado', 'roba'], tech: 'comercio', faction: 1 },
     galeote:       { label: 'Galeote', hp: 16, atk: 3, def: 3, move: 3, range: 1, cost: 10, cls: 'naval', skills: ['barco', 'transporte'], tech: 'armada', sea: ['costa', 'mar'], carry: 1, faction: 2 },
     cazador:       { label: 'Cazador de dragones', hp: 10, atk: 2, def: 1, move: 1, range: 2, cost: 6, cls: 'tirador', skills: ['distancia', 'matadragones'], tech: 'leyendas', faction: 3 },
     guardian:      { label: 'Guardián de las cuevas', hp: 14, atk: 2, def: 4, move: 1, range: 1, cost: 7, cls: 'infanteria', skills: ['cuevas'], tech: 'montaneros', faction: 4 },
-    aizkolari:     { label: 'Aizkolari', hp: 12, atk: 5, def: 1, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: [], tech: 'gremios', faction: 5 },
+    aizkolari:     { label: 'Aizkolari', hp: 12, atk: 5, def: 1, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['avanza'], tech: 'tala', faction: 5 },
   });
   Object.assign(SKILLS, {
+    avanza:       { label: 'Avanza', text: 'si mata a la tropa que ataca cuerpo a cuerpo, ocupa su casilla' },
+    salpica:      { label: 'Salpicadura', text: 'también hace la mitad de daño a los enemigos que están al lado del objetivo' },
     baluarte:     { label: 'Baluarte', text: '+2 de defensa dentro de una ciudad tuya o sobre tu muralla (se suma a lo demás)' },
     vado:         { label: 'Vadea ríos', text: 'el río no le para' },
     roba:         { label: 'Roba oro', text: 'cuando ataca, le quita 2 de oro al dueño de la tropa atacada' },
@@ -194,7 +182,7 @@
     settlerStep: 3,                     // el colono cuesta 3 más por cada ciudad tuya aparte de la capital y por cada colono tuyo
     fortCost: 5, fortDefense: 2,        // fortificación: defensa extra a la tropa que defiende la ciudad
     roadCost: 2,                        // camino en una casilla
-    roadBonus: 1,                       // oro extra por cada ciudad unida a la capital (y lo mismo para la capital)
+    roadBonus: 1,                       // oro extra por cada ciudad unida a la capital (la capital no suma: Alex)
     unitsPerCity: (level) => level + 1, // tropas que puede mantener cada ciudad
     heal: 3, healInCity: 5, healCost: 1,
     monkHeal: 3,                        // vida que cura el monje a cada tropa de al lado
@@ -203,9 +191,8 @@
     ownGap: 3,   // distancia mínima entre dos ciudades tuyas (2 casillas libres en medio)
     enemyGap: 2, // distancia mínima a una ciudad enemiga (1 casilla libre), si la casilla es neutral
     foundOn: ['llanura', 'bosque'],
-    trades: 3,                          // cambios por turno en cada mercado (2 de una cosa por 1 de la otra)
+    trades: 3, tradeRate: 4,            // cambios por turno en cada mercado (4 de una cosa por 1 de la otra: Alex)
     templeHeal: 2,                      // vida que recuperan solas tus tropas en el territorio de un templo
-    routeGold: 1, routeFarGold: 2, routeFar: 4, // oro por ruta para cada ciudad (2 si están a más de 4 casillas)
     wallCost: 4, towerCost: 7, demolishCost: 1, fellCost: 2, wallHp: 30, towerHp: 20, repairCost: 2,
     wallDefense: 2,                     // defensa extra a tu tropa que está sobre tu muralla
     towerVision: 3,
@@ -227,12 +214,12 @@
     aserradero: { label: 'Aserradero',          resource: 'lena',    cost: 3, gives: { oro: 1 }, forestBonus: 1, tech: 'lenadores',
                   extra: '+1 más si en el territorio queda otro bosque sin edificio' },
     puerto:     { label: 'Puerto pesquero',     resource: 'pesca',   cost: 4, gives: { comida: 1, oro: 1 }, tech: 'pesca', dock: true,
-                  extra: 'también sirve de muelle para sacar barcos' },
+                  extra: 'también sirve de muelle para sacar barcas' },
     muelle:     { label: 'Muelle', terrains: ['costa', 'rio'], noResource: true, cost: 3, gives: {}, tech: 'pesca', dock: true,
-                  extra: 'de aquí salen los barcos de la ciudad' },
+                  extra: 'de aquí salen los barcos de la ciudad (la carabela y el galeón, solo de un muelle de costa)' },
     // Edificios grandes: en una llanura vacía, uno de cada por ciudad. El mercado pide 2 edificios al lado; taller y templo, 1 (Alex).
     mercado:    { label: 'Mercado', big: true, cost: 8, gives: {}, tech: 'comercio', near: null, per: 'oro',
-                  extra: '+1 oro por cada edificio de al lado. Cambia comida por oro y recluta mercaderes' },
+                  extra: '+1 oro por cada edificio de al lado. Tócalo para cambiar 4 de comida por 1 de oro, o al revés' },
     taller:     { label: 'Taller',  big: true, nearNeeded: 1, cost: 8, gives: {}, tech: 'forja', near: ['mina', 'cantera', 'aserradero'], per: 'oro',
                   extra: '+1 oro por cada mina, cantera o aserradero de al lado. Cañones y catapultas, y edificios 1 oro más baratos en esta ciudad' },
     templo:     { label: 'Templo',  big: true, nearNeeded: 1, cost: 6, gives: {}, tech: 'monasterios', near: ['granja', 'caza', 'puerto'], per: 'comida',
@@ -296,7 +283,8 @@
     if (!game) return game;
     game.walls = game.walls || {};      // casilla -> { owner, hp }
     game.towers = game.towers || {};    // casilla -> { owner, hp }
-    game.routes = game.routes || [];    // [{ a: ciudad, b: ciudad }]
+    game.routes = [];                   // (las rutas de comercio se quitaron: Alex)
+    if (game.units) game.units = game.units.filter(u => UNITS[u.type]); // los mercaderes de partidas de antes se van
     game.explored = game.explored || {}; // jugador -> casillas ya vistas alguna vez ('1' = vista)
     return game;
   }
@@ -424,18 +412,10 @@
       const g = buildingGives(game, map, t);
       out.oro += g.oro || 0; out.comida += g.comida || 0;
     }
-    // Caminos: cada ciudad unida a la capital da +1, y la capital +1 por cada una.
+    // Caminos: cada ciudad unida a la capital da +1 (la capital, nada más).
     const linked = connectedCities(game, map, city.owner);
-    if (city.capital) out.camino = linked.length * ECON.roadBonus;
-    else if (linked.includes(city)) out.camino = ECON.roadBonus;
+    if (!city.capital && linked.includes(city)) out.camino = ECON.roadBonus;
     out.oro += out.camino;
-    out.ruta = 0;
-    for (const rt of game.routes || []) {
-      if (rt.a !== city.id && rt.b !== city.id) continue;
-      const g = routeGold(game, map, rt);
-      out.ruta += g;
-    }
-    out.oro += out.ruta;
     return out;
   }
 
@@ -464,7 +444,7 @@
   function expandProblem(game, map, city) {
     if (city.owner !== game.turn) return 'No es tu ciudad.';
     if (city.expanded) return 'Ya está ampliada.';
-    if (!hasTech(game, city.owner, ECON.expandTech)) return `Necesitas la tecnología ${TECHS[ECON.expandTech].label} (rama ${branchLabel(ECON.expandTech)}).`;
+    if (!hasTech(game, city.owner, ECON.expandTech)) return `Necesitas la tecnología ${TECHS[ECON.expandTech].label}.`;
     if (!expandTiles(game, map, city).length) return 'No quedan casillas libres alrededor.';
     if (game.players[game.turn].gold < ECON.expandCost) return `Te falta oro para ampliar (cuesta ${ECON.expandCost}).`;
     return null;
@@ -483,7 +463,7 @@
   function fortProblem(game, map, city) {
     if (city.owner !== game.turn) return 'No es tu ciudad.';
     if (city.fort) return 'Ya está fortificada.';
-    if (!hasTech(game, city.owner, 'fortificacion')) return 'Necesitas la tecnología Fortificación (rama Defensa).';
+    if (!hasTech(game, city.owner, 'fortificacion')) return 'Necesitas la tecnología Fortificación.';
     if (game.players[game.turn].gold < fortCost(game, city.owner)) return `Te falta oro para fortificar (cuesta ${fortCost(game, city.owner)}).`;
     return null;
   }
@@ -501,7 +481,7 @@
     if (!t) return 'Aquí no.';
     if (t.terrain === 'mar' || t.terrain === 'costa') return 'No se puede hacer un camino en el mar.';
     if (hasRoad(game, t.col, t.row)) return 'Ya hay camino.';
-    if (!hasTech(game, game.turn, 'caza')) return 'Necesitas la tecnología Caza y caminos (rama Campo).';
+    if (!hasTech(game, game.turn, 'caza')) return 'Necesitas la tecnología Caza y caminos.';
     const owner = ownerOfTile(game, t.col, t.row);
     if (owner && owner.owner !== game.turn) return 'Es territorio enemigo.';
     const u = unitAt(game, t.col, t.row);
@@ -589,7 +569,7 @@
     const b = BUILDINGS[type], cost = buildCost(game, map, city, type);
     let problem = null;
     const other = unitAt(game, t.col, t.row);
-    if (b.tech && !hasTech(game, game.turn, b.tech)) problem = `Necesitas la tecnología ${TECHS[b.tech].label} (rama ${branchLabel(b.tech)}).`;
+    if (b.tech && !hasTech(game, game.turn, b.tech)) problem = `Necesitas la tecnología ${TECHS[b.tech].label}.`;
     else if (other && other.owner !== game.turn) problem = 'Hay una tropa enemiga encima.';
     else if (game.players[game.turn].gold < cost) problem = `Te falta oro (cuesta ${cost}).`;
     return { type, problem, city, cost };
@@ -603,7 +583,7 @@
     return BIG.map(type => {
       const b = BUILDINGS[type], cost = buildCost(game, map, city, type), near = bigNeighbors(game, map, t, game.turn, b.near);
       let problem = null;
-      if (b.tech && !hasTech(game, game.turn, b.tech)) problem = `Necesitas la tecnología ${TECHS[b.tech].label} (rama ${branchLabel(b.tech)}).`;
+      if (b.tech && !hasTech(game, game.turn, b.tech)) problem = `Necesitas la tecnología ${TECHS[b.tech].label}.`;
       else if (!b.many && cityHas(game, map, city, type)) problem = `Esta ciudad ya tiene ${b.label.toLowerCase()}.`;
       else if (b.minLevel && cityLevel(game, map, city) < b.minLevel) problem = `Solo en ciudades de nivel ${b.minLevel} o más (esta es de nivel ${cityLevel(game, map, city)}).`;
       else if (near < (b.nearNeeded === undefined ? 2 : b.nearNeeded)) problem = `Necesita al lado al menos ${b.nearNeeded === undefined ? 2 : b.nearNeeded} edificio${b.nearNeeded === 1 ? '' : 's'}${b.near ? ' de estos: ' + b.near.map(k => BUILDINGS[k].label.toLowerCase()).join(', ') : ''} (tiene ${near}).`;
@@ -638,7 +618,7 @@
     if (structAt(game, t.col, t.row)) return 'Ya hay una muralla o una torre.';
     if (game.buildings[key(t.col, t.row)]) return 'Hay un edificio.';
     if (kind === 'torre' && game.roads[key(t.col, t.row)]) return 'Hay un camino.';
-    if (!hasTech(game, game.turn, 'murallas')) return 'Necesitas la tecnología Murallas (rama Defensa).';
+    if (!hasTech(game, game.turn, 'murallas')) return 'Necesitas la tecnología Murallas.';
     const owner = ownerOfTile(game, t.col, t.row);
     if (owner && owner.owner !== game.turn) return 'Es territorio enemigo.';
     const u = unitAt(game, t.col, t.row);
@@ -780,107 +760,18 @@
     if (!cityHas(game, map, city, 'mercado')) return 'Hace falta un mercado.';
     if ((city.trades || 0) >= ECON.trades) return `Ya has cambiado ${ECON.trades} veces este turno aquí.`;
     const p = game.players[game.turn];
-    if (to === 'oro' && p.food < 2) return 'Te falta comida (2).';
-    if (to === 'comida' && p.gold < 2) return 'Te falta oro (2).';
+    const n = ECON.tradeRate;
+    if (to === 'oro' && p.food < n) return `Te falta comida (${n}).`;
+    if (to === 'comida' && p.gold < n) return `Te falta oro (${n}).`;
     if (to !== 'oro' && to !== 'comida') return 'No.';
     return null;
   }
   function trade(game, map, city, to) {
     if (tradeProblem(game, map, city, to)) return false;
     const p = game.players[game.turn];
-    if (to === 'oro') { p.food -= 2; p.gold += 1; } else { p.gold -= 2; p.food += 1; }
+    if (to === 'oro') { p.food -= ECON.tradeRate; p.gold += 1; } else { p.gold -= ECON.tradeRate; p.food += 1; }
     city.trades = (city.trades || 0) + 1;
     return true;
-  }
-
-  // --- Rutas de comercio ------------------------------------------------------------
-  // Un mercader llega a otra ciudad (tuya o de otro) unida por camino a la suya y abre la ruta.
-  // Cada ruta da oro a las dos ciudades cada turno; una tropa de un tercero sobre el camino la corta.
-  function roadPath(game, map, a, b, allowed) {
-    const start = key(a.col, a.row), goal = key(b.col, b.row);
-    const prev = new Map([[start, null]]), queue = [{ col: a.col, row: a.row }];
-    for (let qi = 0; qi < queue.length; qi++) {
-      const cur = queue[qi], ck = key(cur.col, cur.row);
-      if (ck === goal) {
-        const path = [];
-        for (let k = goal; k; k = prev.get(k)) { const [c, r] = k.split(',').map(Number); path.unshift({ col: c, row: r }); }
-        return path;
-      }
-      for (const [c, r] of M.neighbors(cur.col, cur.row, map.cols, map.rows)) {
-        const k = key(c, r);
-        if (prev.has(k) || !hasRoad(game, c, r)) continue;
-        const city = cityAt(game, c, r), u = unitAt(game, c, r);
-        if (city && !allowed.includes(city.owner)) continue; // una ciudad de otro corta el camino
-        if (u && !allowed.includes(u.owner)) continue;       // y una tropa de otro, también
-        const w = game.walls && game.walls[k];
-        if (w && !allowed.includes(w.owner)) continue;       // y una muralla de otro
-        prev.set(k, ck); queue.push({ col: c, row: r });
-      }
-    }
-    return null;
-  }
-  function routeCities(game, rt) { return [cityById(game, rt.a), cityById(game, rt.b)]; }
-  function routePath(game, map, rt) {
-    const [a, b] = routeCities(game, rt);
-    if (!a || !b) return null;
-    return roadPath(game, map, a, b, [a.owner, b.owner]) || (rt.sea ? seaPath(game, map, a, b, [a.owner, b.owner]) : null);
-  }
-  // Rutas marítimas: de un muelle o puerto de una ciudad a uno de la otra, por agua (costa, mar o río).
-  // Un barco de un tercero en medio la corta.
-  function seaPath(game, map, a, b, allowed) {
-    const goals = new Set(cityDocks(game, map, b).map(t => key(t.col, t.row)));
-    const starts = cityDocks(game, map, a);
-    if (!goals.size || !starts.length) return null;
-    const prev = new Map(), queue = [];
-    starts.forEach(t => { prev.set(key(t.col, t.row), null); queue.push(t); });
-    const isWater = (t) => t && (t.terrain === 'costa' || t.terrain === 'mar' || t.terrain === 'rio');
-    for (let qi = 0; qi < queue.length; qi++) {
-      const cur = queue[qi], ck = key(cur.col, cur.row);
-      if (goals.has(ck)) {
-        const path = [];
-        for (let k = ck; k; k = prev.get(k)) { const [c, r] = k.split(',').map(Number); path.unshift({ col: c, row: r }); }
-        return path;
-      }
-      for (const [c, r] of M.neighbors(cur.col, cur.row, map.cols, map.rows)) {
-        const k = key(c, r), t = M.tileAt(map, c, r);
-        if (prev.has(k) || !isWater(t)) continue;
-        const u = unitAt(game, c, r);
-        if (u && !allowed.includes(u.owner)) continue;
-        prev.set(k, ck); queue.push(t);
-      }
-    }
-    return null;
-  }
-  function routeGold(game, map, rt) {
-    const [a, b] = routeCities(game, rt);
-    if (!a || !b || !routePath(game, map, rt)) return 0;
-    return M.distance(a.col, a.row, b.col, b.row) > ECON.routeFar ? ECON.routeFarGold : ECON.routeGold;
-  }
-  function routeProblem(game, map, u) {
-    if (!u || !has(u, 'comerciante')) return 'Solo un mercader abre rutas.';
-    if (u.owner !== game.turn) return 'No es tu turno.';
-    if (u.acted) return 'Este mercader acaba de salir; podrá abrir la ruta en tu próximo turno.';
-    const city = cityAt(game, u.col, u.row);
-    if (!city) return 'Llévalo a otra ciudad (tuya o de otro jugador) unida por camino a la suya.';
-    const from = cityById(game, u.from);
-    if (!from || from.owner !== u.owner) return 'Su ciudad de origen ya no es tuya.';
-    if (from === city) return 'Esta es su ciudad de origen: llévalo a otra.';
-    if ((game.routes || []).some(rt => (rt.a === from.id && rt.b === city.id) || (rt.a === city.id && rt.b === from.id))) return 'Estas dos ciudades ya tienen una ruta.';
-    if (!roadPath(game, map, from, city, [from.owner, city.owner])) {
-      const sea = hasTech(game, u.owner, 'rutas');
-      if (!sea) return 'Hace falta un camino que una esta ciudad con la suya (o, con Rutas marítimas, muelles unidos por agua).';
-      if (!seaPath(game, map, from, city, [from.owner, city.owner])) return 'Hace falta un camino que una esta ciudad con la suya, o un muelle o puerto en cada una unidos por agua.';
-    }
-    return null;
-  }
-  function openRoute(game, map, u) {
-    if (routeProblem(game, map, u)) return null;
-    const city = cityAt(game, u.col, u.row), rt = { a: u.from, b: city.id };
-    const from = cityById(game, u.from);
-    if (!roadPath(game, map, from, city, [from.owner, city.owner])) rt.sea = true; // ruta por mar
-    game.routes.push(rt);
-    game.units = game.units.filter(x => x !== u);
-    return rt;
   }
 
   // Precio de una tropa en comida. El colono se encarece con cada ciudad (aparte de la capital) y cada colono que ya tienes.
@@ -907,7 +798,7 @@
     if (UNITS[type].sea) {
       const docks = cityDocks(game, map, city, type);
       if (!docks.length) return UNITS[type].sea.includes('rio') ? 'Hace falta un muelle o un puerto en la costa o el río de esta ciudad.'
-        : 'Hace falta un muelle o un puerto en la costa de esta ciudad (en el río no cabe).';
+        : 'Hace falta un muelle en la costa de esta ciudad que dé al mar (el puerto pesquero no sirve, y en el río no cabe).';
       if (!docks.some(t => !unitAt(game, t.col, t.row))) return 'El muelle está ocupado: mueve antes el barco que hay en él.';
     } else if (unitAt(game, city.col, city.row)) return 'Hay una tropa en la ciudad: muévela primero.';
     if (cityUnits(game, city).length >= cityCapacity(game, map, city)) return `Esta ciudad ya tiene ${cityCapacity(game, map, city)} tropas (súbela de nivel para tener más).`;
@@ -923,7 +814,6 @@
     const at = UNITS[type].sea ? (dock && free.find(t => t.col === dock.col && t.row === dock.row)) || free[0] : city;
     const u = makeUnit(game, type, city.owner, at.col, at.row);
     u.home = city.id; u.moved = true; u.acted = true; // la tropa nueva espera al turno siguiente
-    if (has(u, 'comerciante')) u.from = city.id;
     game.units.push(u);
     return u;
   }
@@ -933,8 +823,9 @@
   function cityDocks(game, map, city, type) {
     return cityTiles(game, map, city).filter(t => {
       const b = game.buildings[key(t.col, t.row)];
-      return b && BUILDINGS[b].dock && (!type || UNITS[type].sea.includes(t.terrain))
-        && (!type || !UNITS[type].sea.includes('mar') || openSea(map).has(key(t.col, t.row))); // carabelas y galeones: costa que da al mar (no un lago)
+      const big = type && UNITS[type].sea.includes('mar'); // carabela, galeón, galeote: solo de un muelle (no del puerto pesquero) (Alex)
+      return b && BUILDINGS[b].dock && (!type || UNITS[type].sea.includes(t.terrain)) && (!big || b === 'muelle')
+        && (!big || openSea(map).has(key(t.col, t.row))); // y de costa que da al mar (no un lago)
     });
   }
   // Casillas de agua unidas al mar abierto (se calcula una vez por mapa).
@@ -1119,11 +1010,13 @@
     if (defLeft > 0 && inRange(def, att) && !has(def, 'sinReplica') && !has(def, 'civil')) back = damage(game, map, def, att, defLeft);
     return { dealt: Math.min(dealt, def.hp), back: Math.min(back, att.hp), kills: defLeft <= 0, dies: back >= att.hp,
       burns: fireTargets(game, att, def).map(x => ({ id: x.id, dealt: Math.min(x.hp, fireDamage(game, map, att, x)) })),
-      charms: has(att, 'encanta') && defLeft > 0,
+      charms: has(att, 'encanta') && defLeft > 0, splash: has(att, 'salpica'),
       steals: has(att, 'roba') && game.players[def.owner] ? Math.max(0, Math.min(2, game.players[def.owner].gold)) : 0 };
   }
   // Fuego del dragón: los enemigos de las casillas que tocan a la vez al dragón y al objetivo.
   function fireTargets(game, att, def) {
+    // Salpicadura (cañón, galeón): los enemigos que están al lado del objetivo.
+    if (has(att, 'salpica')) return game.units.filter(u => u.owner !== att.owner && u !== def && !u.aboard && M.distance(u.col, u.row, def.col, def.row) === 1);
     if (!has(att, 'fuego')) return [];
     return game.units.filter(u => u.owner !== att.owner && u !== def && !u.aboard
       && M.distance(u.col, u.row, att.col, att.row) === 1 && M.distance(u.col, u.row, def.col, def.row) === 1);
@@ -1166,6 +1059,14 @@
     if (r.kills && !r.dies && has(att, 'implacable') && !att.again) { att.acted = false; att.again = true; }
     if (r.dies) def.kills++;
     game.units = game.units.filter(u => u.hp > 0);
+    // Avanza (espadachín, caballero...): si mata cuerpo a cuerpo, se queda en la casilla del muerto (Alex).
+    if (r.kills && !r.dies && has(att, 'avanza') && M.distance(att.col, att.row, def.col, def.row) === 1) {
+      const t = M.tileAt(map, def.col, def.row), st = structAt(game, def.col, def.row);
+      if (walks(att, t) && !unitAt(game, def.col, def.row) && !(st && st.owner !== att.owner)) {
+        r.advanced = { col: def.col, row: def.row, from: { col: att.col, row: att.row } };
+        att.col = def.col; att.row = def.row;
+      }
+    }
     // Si se hunde un barco, se hunden también las tropas que llevaba.
     const ids = new Set(game.units.map(u => u.id)), before = game.units.length;
     game.units = game.units.filter(u => !u.aboard || ids.has(u.aboard));
@@ -1208,7 +1109,6 @@
       game.units.forEach(x => { if (x.home === c.id) x.home = null; }); // las tropas que salieron de allí ya no cuentan
       u.home = cityUnits(game, c).length < cityCapacity(game, map, c) ? c.id : u.home;
       game.events.push({ kind: 'conquista', city: c.id, from, to: next });
-      game.routes = game.routes.filter(rt => rt.a !== c.id && rt.b !== c.id); // sus rutas de comercio se pierden
     }
     // Templo: tus tropas heridas en su territorio se curan un poco solas.
     let healed = 0;
@@ -1228,7 +1128,6 @@
   }
   function canDoSomething(game, map, u) {
     return reachable(game, map, u).size > 0 || targets(game, u).length > 0 || structTargets(game, u).length > 0 || !healProblem(game, map, u) || !blessProblem(game, map, u)
-      || (has(u, 'comerciante') && !routeProblem(game, map, u))
       || (u.type === 'colono' && !foundProblem(game, map, u));
   }
 
@@ -1252,8 +1151,11 @@
 
   // --- Tecnologías ----------------------------------------------------------
   function hasTech(game, owner, id) { const p = game.players[owner]; return !!(p && p.techs && p.techs.includes(id)); }
-  function branchLabel(id) { return BRANCHES.find(b => b.id === TECHS[id].branch).label; }
-  function techsOfBranch(branch) { return Object.keys(TECHS).filter(k => TECHS[k].branch === branch).sort((a, b) => TECHS[a].level - TECHS[b].level); }
+  // La raíz del árbol de la que sale una tecnología, y las que salen de una.
+  function rootOf(id) { let k = id; while (TECHS[k] && TECHS[k].parent) k = TECHS[k].parent; return k; }
+  function branchLabel(id) { return TECHS[rootOf(id)].label; }
+  function techChildren(id) { return Object.keys(TECHS).filter(k => TECHS[k].parent === id); }
+  function techsOfBranch(root) { const out = []; const add = (k) => { out.push(k); techChildren(k).forEach(add); }; add(root); return out; }
   // Precio: según el nivel, +2 por cada ciudad que no es la capital y +1 por cada nivel de esa ciudad por encima del 1.
   function techCost(game, owner, id) {
     let cost = TECH_COST[TECHS[id].level];
@@ -1268,9 +1170,7 @@
     const t = TECHS[id];
     if (!t) return 'No existe.';
     if (hasTech(game, owner, id)) return 'Ya la tienes.';
-    const list = techsOfBranch(t.branch), prev = list[list.indexOf(id) - 1];
-    if (prev && !hasTech(game, owner, prev)) return `Antes necesitas ${TECHS[prev].label}.`;
-    for (const k of t.after || []) if (!hasTech(game, owner, k)) return `Antes necesitas ${TECHS[k].label} (rama ${branchLabel(k)}).`;
+    if (t.parent && !hasTech(game, owner, t.parent)) return `Antes necesitas ${TECHS[t.parent].label}.`;
     if (t.level > 1 && !game.cities.some(c => c.owner === owner && cityLevel(game, null, c) >= t.level)) return `Necesitas una ciudad de nivel ${t.level}.`;
     if (owner !== game.turn) return 'No es tu turno.';
     if (game.players[owner].gold < techCost(game, owner, id)) return `Te falta oro (cuesta ${techCost(game, owner, id)}).`;
@@ -1280,9 +1180,8 @@
   // faction: si se da, solo salen las tropas propias de esa facción (las de otras no).
   function techDetails(id, faction) {
     const t = TECHS[id], out = { needs: [], units: [], buildings: [], text: t.text };
-    const list = techsOfBranch(t.branch), prev = list[list.indexOf(id) - 1];
-    if (prev) out.needs.push(`${TECHS[prev].label} (la anterior de la rama)`);
-    for (const k of t.after || []) out.needs.push(`${TECHS[k].label} (rama ${branchLabel(k)})`);
+    if (t.parent) out.needs.push(TECHS[t.parent].label);
+    out.opens = techChildren(id).map(k => TECHS[k].label);
     if (t.level > 1) out.needs.push(`una ciudad de nivel ${t.level}`);
     for (const k of Object.keys(UNITS)) {
       const u = UNITS[k];
@@ -1337,7 +1236,6 @@
       case 'reparar': return t && repair(game, map, t);
       case 'golpe': return u && hitStruct(game, map, u, o.col, o.row);
       case 'cambiar': return city && trade(game, map, city, o.to);
-      case 'ruta': return u && openRoute(game, map, u);
       case 'derribar': return t && demolish(game, map, t, o.what);
       case 'despedir': return u && dismiss(game, map, u);
       case 'road': return t && buildRoad(game, map, t);
@@ -1371,7 +1269,7 @@
   }
   function fellProblem(game, map, t) {
     if (!canOfferFell(game, map, t)) return 'Solo se talan bosques de tu territorio.';
-    if (!hasTech(game, game.turn, 'tala')) return 'Necesitas la tecnología Tala (rama Monte).';
+    if (!hasTech(game, game.turn, 'tala')) return 'Necesitas la tecnología Tala.';
     if (game.buildings[key(t.col, t.row)]) return 'Hay un edificio: derríbalo antes.';
     const u = unitAt(game, t.col, t.row);
     if (u && u.owner !== game.turn) return 'Hay una tropa enemiga encima.';
@@ -1386,7 +1284,7 @@
     cutDown(t);
     return true;
   }
-  const api = { freeDocks, levelFood, canOfferFell, fellProblem, fell, roadCost, fortCost, structCost, FACTIONS, PERK_NUMBERS, perk, factionUnit, techDetails, TECHS, BRANCHES, hasTech, techCost, techProblem, research, techsOfBranch, branchLabel,
+  const api = { freeDocks, levelFood, canOfferFell, fellProblem, fell, roadCost, fortCost, structCost, FACTIONS, PERK_NUMBERS, perk, factionUnit, techDetails, TECHS, BRANCHES, hasTech, techCost, techProblem, research, techsOfBranch, branchLabel, techChildren, rootOf,
     blessTargets, blessProblem, bless, levelNeedsFor, applyCleared, perform, unitById, UNITS, SKILLS, CLASSES, TECH_TERRAIN, ARMIES, GROUND, ECON, BUILDINGS, RECRUITABLE, has, visionOf, newGame, unitAt, reachable, targets, preview, move, attack,
     endTurn, defenseOf, terrainDef, weak, canDoSomething, key,
     cityAt, cityById, ownerOfTile, cityTiles, cityLevel, cityIncome, playerIncome, cityUnits, cityCapacity,
@@ -1396,8 +1294,8 @@
     ensure, BIG, STRUCTS, bigOptions, bigNeighbors, cityHas, buildCost, structAt, structProblem, canOfferStruct, buildStruct,
     repairProblem, repair, structTargets, structDamage, hitStruct, wallBonus, visibleTo, markExplored, isExplored,
     defenseBonus, demolishOptions, demolishProblem, demolish, dismiss,
-    tradeProblem, trade, routePath, routeGold, routeProblem, openRoute, routeCities,
-    unitCost, isShip, sails, walks, fireTargets, passengers, shipRoom, shipOf, cityDocks, seaPath };
+    tradeProblem, trade,
+    unitCost, isShip, sails, walks, fireTargets, passengers, shipRoom, shipOf, cityDocks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PERules = api;
 })(this);

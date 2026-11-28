@@ -17,10 +17,10 @@
     dificil: { label: 'Difícil', attackRound: 5, armyToAttack: 3, cities: 8, armyPerCity: 2.5, minAttack: 0, misses: 0, strongAt: 0.9, maxArmyPerCity: 9,
       safety: true, moveToAttack: true, roads: true, expand: true, keepFood: 0, focus: true },
   };
-  // Orden en el que investiga (se salta las que aún no puede). En esta versión no usa barcos, mercaderes ni murallas.
-  const TECH_PLAN = ['caza', 'arqueria', 'lenadores', 'equitacion', 'mineria', 'pesca', 'fortificacion', 'escritura', 'molinos',
-    'forja', 'caballeria', 'gremios', 'monasterios', 'polvora', 'montaneros', 'ingenieria', 'comercio', 'tala', 'mitos', 'leyendas'];
-  const NO_RECRUIT = ['colono', 'monje', 'mercader']; // (el colono va aparte)
+  // Orden en el que investiga (se salta las que aún no puede). En esta versión no usa barcos ni murallas.
+  const TECH_PLAN = ['caza', 'lenadores', 'arqueria', 'equitacion', 'mineria', 'molinos', 'escritura', 'fortificacion', 'caballeria',
+    'forja', 'gremios', 'monasterios', 'montaneros', 'polvora', 'ingenieria', 'pesca', 'comercio', 'tala', 'mitos', 'leyendas'];
+  const NO_RECRUIT = ['colono', 'monje']; // (el colono va aparte)
 
   // Juega el turno entero del jugador que tiene el turno. No toca la partida que se le da:
   // trabaja sobre una copia y devuelve las órdenes (la última es pasar turno) y cómo queda todo.
@@ -159,7 +159,7 @@
       const next = missing.find(t => !R.roadProblem(game, map, t));
       if (!next || missing.length > 6) continue;
       const cost = R.roadCost(game, me);
-      out.push({ score: 20 / (missing.length * cost), cost, o: { a: 'road', col: next.col, row: next.row } });
+      out.push({ score: 10 / (missing.length * cost), cost, o: { a: 'road', col: next.col, row: next.row } });
     }
   }
   // Camino por tierra propia o neutral entre dos casillas (el más corto).

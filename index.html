@@ -122,11 +122,14 @@
   #tech-detail ul.td{margin:6px 0;padding-left:18px;font-size:13px;line-height:1.4;}
   #tech-detail ul.td li{margin:0 0 4px;}
   .tb h3{font-size:13px;margin:0 0 4px;letter-spacing:1px;}
-  .tb .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;}
-  .tc{display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:left;min-height:62px;padding:5px;font-size:11px;line-height:1.2;
+  .tree{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;}
+  .tn{display:flex;flex-direction:column;gap:5px;}
+  .tk{display:flex;flex-direction:column;gap:5px;margin-left:12px;padding-left:8px;border-left:2px solid #5a4573;}
+  .tc{display:grid;grid-template-columns:1fr auto;column-gap:6px;align-items:center;text-align:left;width:100%;padding:5px 7px;font-size:11px;line-height:1.2;
     background:#3a2a4c;opacity:.6;}
+  .tc b{grid-column:1/-1;}
   .tc b{font-size:12px;}
-  .tc .st{margin-top:auto;font-size:11px;}
+  .tc .st{font-size:11px;text-align:right;}
   .tc.have{background:#2f6a3a;opacity:1;box-shadow:inset -2px -2px 0 #1d4f25,inset 2px 2px 0 #4fa85c;}
   .tc.can{background:#7a5a1a;opacity:1;box-shadow:inset -2px -2px 0 #4a3510,inset 2px 2px 0 #b08a3a;}
   .tc.poor{opacity:.85;}

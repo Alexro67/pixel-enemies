@@ -309,18 +309,6 @@
         this.layer.add(img); this.cityObjs.push(img);
         if (hurt) hpTag(o.x + T.W / 2 + 12, o.y + T.TOP + 8, st.hp, t.row + 0.95);
       }
-      // Rutas de comercio activas: monedas a lo largo del camino.
-      for (const rt of game.routes || []) {
-        const path = R.routePath(game, map, rt);
-        if (!path) continue;
-        for (const step of path) {
-          const t = M.tileAt(map, step.col, step.row);
-          if (!t || t.hidden || R.cityAt(game, step.col, step.row)) continue;
-          const pos = this.unitPos(step.col, step.row);
-          const coin = this.add.ellipse(pos.x - 12, pos.y - 12, 6, 6, 0xf5cf3a).setStrokeStyle(1, 0x7a5a10).setDepth(t.row + 0.7);
-          this.layer.add(coin); this.cityObjs.push(coin);
-        }
-      }
       for (const c of game.cities) {
         const t = M.tileAt(map, c.col, c.row);
         if (t.hidden) continue;
@@ -451,7 +439,7 @@
           const o = T.tileOrigin(e.col, e.row), pv = R.preview(game, map, u, e);
           const img = this.add.image(o.x, this.tileY(M.tileAt(map, e.col, e.row)), 'hl_attack').setOrigin(0, 0).setDepth(e.row + 0.5);
           // Cuánto le quitarías (y cuánto te devolvería), antes de atacar.
-          const txt = this.add.text(o.x + T.W / 2 - 14, o.y + T.TOP + T.H - 12, `-${pv.dealt}` + (pv.back ? ` ↩${pv.back}` : '') + (pv.burns.length ? ` 🔥${pv.burns.length}` : ''),
+          const txt = this.add.text(o.x + T.W / 2 - 14, o.y + T.TOP + T.H - 12, `-${pv.dealt}` + (pv.back ? ` ↩${pv.back}` : '') + (pv.burns.length ? ` ${pv.splash ? '💥' : '🔥'}${pv.burns.length}` : ''),
             DMG_STYLE).setResolution(6).setOrigin(0.5, 0.5).setDepth(995); // por encima de todo, para que siempre se lea
           this.layer.add([img, txt]); this.hlLayer.push(img, txt);
         }
@@ -518,7 +506,7 @@
       const burnViews = (result.burns || []).map(b => ({ b, v: this.unitViews.get(b.id) })).filter(x => x.v);
       await this.strike(va, vd, ranged, result.dealt);
       // Fuego del dragón: también quema a los de al lado.
-      if (burnViews.length) await Promise.all(burnViews.map(({ b, v }) => this.burn(va, v, b.dealt)));
+      if (burnViews.length) await Promise.all(burnViews.map(({ b, v }) => (result.splash ? this.splashHit(v, b.dealt) : this.burn(va, v, b.dealt))));
       if (result.back > 0) {
         vd.img.setFlipX(va.x < vd.x);
         await this.strike(vd, va, counterRanged, result.back);
@@ -526,6 +514,11 @@
       const dead = [[def, vd], [att, va]].filter(([u]) => u.hp <= 0)
         .concat(burnViews.filter(({ b }) => !R.unitById(state.game, b.id)).map(({ v }) => [{ hp: 0 }, v]));
       await Promise.all(dead.map(([, v]) => this.tween({ targets: v, alpha: 0, y: v.y + 6, duration: 380 })));
+      if (result.advanced) { // avanza a la casilla del que ha matado
+        const p = this.unitPos(result.advanced.col, result.advanced.row);
+        va.setDepth(Math.max(va.depth, result.advanced.row + 0.8)); this.layer.sort('depth');
+        await this.tween({ targets: va, x: p.x, y: p.y, duration: 180, ease: 'Sine.easeInOut' });
+      }
       this.drawUnits();
       this.refreshAll();
       saveGame();
@@ -538,7 +531,8 @@
       if (result.kills) msg += R.isShip(def) ? ' ¡Lo hunde!' : ' ¡Lo elimina!';
       if (result.drowned) msg += ` Se hunden con él ${result.drowned} tropa${result.drowned > 1 ? 's' : ''} que llevaba.`;
       else if (result.back) msg += ` Contraataque: le devuelve ${result.back}` + (result.dies ? ' y lo elimina.' : '.');
-      if (burnViews.length) msg += ` Su fuego quema a ${burnViews.length} tropa${burnViews.length > 1 ? 's' : ''} más` + (result.burned ? ` y elimina a ${result.burned}.` : '.');
+      if (burnViews.length) msg += ` ${result.splash ? 'La salpicadura alcanza' : 'Su fuego quema'} a ${burnViews.length} tropa${burnViews.length > 1 ? 's' : ''} más` + (result.burned ? ` y elimina a ${result.burned}.` : '.');
+      if (result.advanced) msg += ' Avanza a su casilla.';
       if (result.charms && def.hp > 0) msg += ` ¡Lo encanta: no podrá moverse en su próximo turno!`;
       if (result.stole) msg += ` ¡Le roba ${result.stole} de oro a ${nameOf(def.owner)}!`;
       if (canLeave) msg += ' Aún puede moverse.';
@@ -581,6 +575,16 @@
       this.time.delayedCall(220, () => to.img.clearTint());
       const t = this.add.text(to.x, to.y - 40, `-${dmg}🔥`, { fontFamily: 'monospace', fontStyle: 'bold', fontSize: '13px',
         color: '#ffb040', stroke: '#1a0a08', strokeThickness: 4 }).setResolution(6).setOrigin(0.5).setDepth(9999);
+      this.layer.add(t);
+      this.tween({ targets: t, y: t.y - 16, alpha: 0, delay: 350, duration: 500 }).then(() => t.destroy());
+      await this.wait(200);
+    }
+    // Salpicadura (cañón, galeón): golpe pequeño en los de al lado del objetivo.
+    async splashHit(to, dmg) {
+      to.img.setTint(0xffb060);
+      this.time.delayedCall(220, () => to.img.clearTint());
+      const t = this.add.text(to.x, to.y - 40, `-${dmg}💥`, { fontFamily: 'monospace', fontStyle: 'bold', fontSize: '13px',
+        color: '#ffd080', stroke: '#1a0a08', strokeThickness: 4 }).setResolution(6).setOrigin(0.5).setDepth(9999);
       this.layer.add(t);
       this.tween({ targets: t, y: t.y - 16, alpha: 0, delay: 350, duration: 500 }).then(() => t.destroy());
       await this.wait(200);
@@ -686,22 +690,13 @@
       this.showTile(t);
       ui.say('Reparada: vuelve a tener toda la vida.');
     }
-    doTrade(city, to) {
+    doTrade(city, to, at) {
       if (!this.order({ a: 'cambiar', city: city.id, to })) return;
       saveGame(); ui.refreshRes();
       if (this.replaying) return;
-      this.showTile(M.tileAt(state.map, city.col, city.row));
-      ui.say((to === 'oro' ? 'Cambias 2 de comida por 1 de oro.' : 'Cambias 2 de oro por 1 de comida.') + ` Te quedan ${R.ECON.trades - city.trades} cambios en este mercado este turno.`);
-    }
-    doRoute(u) {
-      const problem = R.routeProblem(state.game, state.map, u);
-      if (problem) { ui.say(problem); return; }
-      const rt = this.order({ a: 'ruta', u: u.id });
-      if (!rt) return;
-      this.drawUnits(); this.applyFog(); saveGame(); ui.refreshRes();
-      const [a, b] = R.routeCities(state.game, rt);
-      this.showTile(M.tileAt(state.map, b.col, b.row));
-      ui.say(`¡Ruta de comercio abierta entre ${cityName(a)} y ${cityName(b)}! Cada una gana ${R.routeGold(state.game, state.map, rt)} de oro por turno mientras el camino esté libre.`);
+      this.showTile(at || M.tileAt(state.map, city.col, city.row));
+      const n = R.ECON.tradeRate;
+      ui.say((to === 'oro' ? `Cambias ${n} de comida por 1 de oro.` : `Cambias ${n} de oro por 1 de comida.`) + ` Te quedan ${R.ECON.trades - city.trades} cambios en este mercado este turno.`);
     }
     doBuild(t, big) {
       const type = this.order(big ? { a: 'build', col: t.col, row: t.row, type: big } : { a: 'build', col: t.col, row: t.row });
@@ -820,7 +815,6 @@
         else if (o.a === 'reparar') this.doRepair(M.tileAt(state.map, o.col, o.row));
         else if (o.a === 'golpe' && u) { const s = R.structAt(g, o.col, o.row); if (s) await this.doHit(u, s); }
         else if (o.a === 'cambiar' && c) this.doTrade(c, o.to);
-        else if (o.a === 'ruta' && u) this.doRoute(u);
         else if (o.a === 'derribar') this.doDemolish(M.tileAt(state.map, o.col, o.row), o.what);
         else if (o.a === 'despedir' && u) this.doDismiss(u);
         else if (o.a === 'road') this.doRoad(M.tileAt(state.map, o.col, o.row));
@@ -1098,11 +1092,6 @@
           txt = `${head} · ${txt}`;
         }
         actions.push({ label: 'Despedir', onClick: () => sc.askDismiss(u) });
-        if (R.has(u, 'comerciante')) {
-          const problem = R.routeProblem(g, map, u);
-          actions.push({ label: 'Abrir ruta de comercio', main: !problem, disabled: !!problem, onClick: () => sc.doRoute(u) });
-          txt = `${problem || 'Puede abrir aquí una ruta de comercio.'} · ${txt}`;
-        }
         if (R.has(u, 'sanador')) {
           const problem = R.blessProblem(g, map, u);
           actions.push({ label: 'Curar a los de al lado', main: !problem, disabled: !!problem, onClick: () => sc.doBless(u) });
@@ -1173,6 +1162,13 @@
       } else if (!b && !st && owner && owner.owner === gm.turn && !R.buildingFor(t) && t.terrain !== 'mar' && t.terrain !== 'costa') {
         txt += ' · Aquí se puede hacer un camino, una muralla o una torre';
       }
+      // Mercado: los cambios se hacen tocándolo a él (Alex), no en la ciudad.
+      if (b === 'mercado' && owner && owner.owner === gm.turn) {
+        const E = R.ECON, n = E.tradeRate;
+        for (const to of ['oro', 'comida'])
+          actions.push({ label: to === 'oro' ? `${n} comida → 1 oro` : `${n} oro → 1 comida`, disabled: !!R.tradeProblem(gm, map, owner, to), onClick: () => sc.doTrade(owner, to, t) });
+        txt += ` · Te quedan ${E.trades - (owner.trades || 0)} cambios este turno`;
+      }
       if (st && st.owner === gm.turn && st.hp < st.max) {
         const problem = R.repairProblem(gm, map, t);
         actions.push({ label: `Reparar (${R.ECON.repairCost} oro)`, main: !problem, disabled: !!problem, onClick: () => sc.doRepair(t) });
@@ -1207,10 +1203,8 @@
       const g = state.game, map = state.map, lvl = R.cityLevel(g, map, c), inc = R.cityIncome(g, map, c);
       const units = R.cityUnits(g, c).length, cap = R.cityCapacity(g, map, c);
       let txt = `${cityName(c)}${c.capital ? ' (capital)' : ''} de ${nameOf(c.owner)} · Nivel ${lvl}/${R.ECON.maxLevel}`;
-      const extras = [inc.camino ? `${inc.camino} por caminos` : '', inc.ruta ? `${inc.ruta} por rutas` : ''].filter(Boolean).join(', ');
+      const extras = inc.camino ? `${inc.camino} por el camino a la capital` : '';
       txt += ` · Da ${inc.oro} oro` + (extras ? ` (${extras})` : '') + ` y ${inc.comida} comida por turno · Tropas ${units}/${cap}`;
-      const routes = (g.routes || []).filter(rt => rt.a === c.id || rt.b === c.id);
-      if (routes.length) txt += ' · Rutas: ' + routes.map(rt => { const other = R.cityById(g, rt.a === c.id ? rt.b : rt.a); return `${cityName(other)}` + (R.routeGold(g, map, rt) ? '' : ' (cortada)'); }).join(', ');
       const bigHere = R.BIG.filter(k => R.cityHas(g, map, c, k)).map(k => R.BUILDINGS[k].label);
       if (bigHere.length) txt += ` · Con ${bigHere.join(', ').toLowerCase()}`;
       txt += ` · Edificios ${R.cityTiles(g, map, c).filter(t => g.buildings[R.key(t.col, t.row)]).length}`;
@@ -1225,11 +1219,6 @@
         if (lvl < E.maxLevel) upgrades.push({ label: `Subir a nivel ${lvl + 1} (${E.levelCost(lvl)} oro` + (R.levelFood(g, lvl) ? `, ${R.levelFood(g, lvl)} comida)` : ')'), main: !lvlProblem, disabled: !!lvlProblem, onClick: () => sc.doCity(c, 'nivel') });
         if (!c.expanded) upgrades.push({ label: `Ampliar territorio (${E.expandCost} oro)` + (R.hasTech(g, c.owner, E.expandTech) ? '' : ' 🔒'), disabled: !!R.expandProblem(g, map, c), onClick: () => sc.doCity(c, 'ampliar') });
         if (!c.fort) upgrades.push({ label: `Fortificar (${R.fortCost(g, c.owner)} oro)` + (R.hasTech(g, c.owner, 'fortificacion') ? '' : ' 🔒'), disabled: !!R.fortProblem(g, map, c), onClick: () => sc.doCity(c, 'fortificar') });
-        if (R.cityHas(g, map, c, 'mercado')) {
-          for (const to of ['oro', 'comida'])
-            upgrades.push({ label: to === 'oro' ? '2 comida → 1 oro' : '2 oro → 1 comida', disabled: !!R.tradeProblem(g, map, c, to), onClick: () => sc.doTrade(c, to) });
-          txt += ` · Mercado: te quedan ${E.trades - (c.trades || 0)} cambios este turno`;
-        }
         // Solo se enseñan las tropas que ya tienes (las demás salen al investigar).
         const list = R.RECRUITABLE.filter(type => (!R.UNITS[type].tech || R.hasTech(g, c.owner, R.UNITS[type].tech)) && !R.factionUnit(g, c.owner, type)).map(type => {
           const problem = R.recruitProblem(g, map, c, type);
@@ -1251,18 +1240,20 @@
       const box = $('tech-box');
       const esc = (x) => String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
       let html = `<h2>Tecnologías de ${esc(nameOf(who))}</h2><p class="small">Oro ${p.gold} · Tienes ${p.techs.length} de ${Object.keys(R.TECHS).length}.`
-        + ' En cada rama se va en orden, de izquierda a derecha, y una tecnología de nivel 2 o más pide una ciudad de ese nivel. Algunas piden antes una de otra rama. Toca una para ver todo lo que da.</p>';
-      for (const b of R.BRANCHES) {
-        html += `<div class="tb"><h3>${b.label}</h3><div class="cards">`;
-        for (const id of R.techsOfBranch(b.id)) {
-          const t = R.TECHS[id], have = R.hasTech(g, who, id), problem = R.techProblem(g, who, id);
-          const poorOnly = problem && /oro/.test(problem) && !/necesitas|antes/i.test(problem);
-          const cls = have ? 'have' : !problem ? 'can' : poorOnly ? 'can poor' : '';
-          const st = have ? '✓ Tuya' : (problem && !poorOnly ? '🔒 ' : '') + `${R.techCost(g, who, id)} oro`;
-          html += `<button class="tc ${cls}${id === selected ? ' sel' : ''}" data-id="${id}"><b>${esc(t.label)}</b><span>Nivel ${t.level}</span><span class="st">${st}</span></button>`;
-        }
-        html += '</div></div>';
-      }
+        + ' Es un árbol: empiezas por una de las 4 de arriba y cada una abre otras. Las de nivel 2 o más piden una ciudad de ese nivel. Toca una para ver todo lo que da.</p>';
+      const card = (id) => {
+        const t = R.TECHS[id], have = R.hasTech(g, who, id), problem = R.techProblem(g, who, id);
+        const poorOnly = problem && /oro/.test(problem) && !/necesitas|antes/i.test(problem);
+        const cls = have ? 'have' : !problem ? 'can' : poorOnly ? 'can poor' : '';
+        const st = have ? '✓ Tuya' : (problem && !poorOnly ? '🔒 ' : '') + `${R.techCost(g, who, id)} oro`;
+        return `<button class="tc ${cls}${id === selected ? ' sel' : ''}" data-id="${id}"><b>${esc(t.label)}</b><span>Nivel ${t.level}</span><span class="st">${st}</span></button>`;
+      };
+      // Cada tecnología con sus hijas debajo, un poco a la derecha y unidas por una raya.
+      const node = (id) => {
+        const kids = R.techChildren(id);
+        return `<div class="tn">${card(id)}${kids.length ? `<div class="tk">${kids.map(node).join('')}</div>` : ''}</div>`;
+      };
+      html += '<div class="tree">' + R.BRANCHES.map(b => `<div class="tb">${node(b.id)}</div>`).join('') + '</div>';
       html += '<div id="tech-detail"></div>';
       box.innerHTML = html;
       const detail = $('tech-detail');
@@ -1271,12 +1262,13 @@
         if (id) {
           const t = R.TECHS[id], have = R.hasTech(g, who, id), problem = R.techProblem(g, who, id);
           const x = R.techDetails(id, factionOf(who));
-          d = `<b>${esc(t.label)}</b> (rama ${R.branchLabel(id)}, nivel ${t.level}, ${R.techCost(g, who, id)} oro)`;
+          d = `<b>${esc(t.label)}</b> (nivel ${t.level}, ${R.techCost(g, who, id)} oro)`;
           d += '<ul class="td">';
           if (x.needs.length) d += `<li><b>Pide:</b> ${esc(x.needs.join(', '))}</li>`;
           x.units.forEach(u => { d += `<li><b>Tropa</b> ${esc(u)}</li>`; });
           x.buildings.forEach(b => { d += `<li><b>Edificio</b> ${esc(b)}</li>`; });
           if (x.text) d += `<li>${esc(x.text)}.</li>`;
+          if (x.opens.length) d += `<li><b>Abre:</b> ${esc(x.opens.join(', '))}</li>`;
           d += '</ul>';
           if (have) d += '<br>✓ Ya la tienes.';
           else if (problem && (canAct || !/turno/.test(problem))) d += `<br>${esc(problem)}`;
