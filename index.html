@@ -148,7 +148,10 @@
   #menu #code{align-self:center;font-size:12px;opacity:.8;margin-top:4px;}
   #net-btn{background:#d8c08a;box-shadow:inset -2px -2px 0 #a88c56,inset 2px 2px 0 #f4e6bc;}
   /* Fondo del menú: un mundo de casillas que pasa despacio, con nubes (Alex: fondo no monocromático) */
-  #menu-bg{position:fixed;inset:0;width:100%;height:100%;z-index:17;image-rendering:pixelated;image-rendering:crisp-edges;background:#2a5a8a;}
+  #menu-bg{position:fixed;inset:0;overflow:hidden;z-index:17;background:#2a5a8a;}
+  #menu-bg canvas{position:absolute;left:0;top:50%;image-rendering:pixelated;image-rendering:crisp-edges;will-change:transform;}
+  #menu-bg .bgshade{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 35%,rgba(20,12,6,.55) 100%),
+    linear-gradient(180deg,rgba(255,150,70,.35) 0%,rgba(255,200,120,0) 45%,rgba(20,10,30,.45) 100%),rgba(30,18,8,.15);}
   #menu-bg[hidden]{display:none;}
   #menu,#setup,#net{background:transparent !important;}
   #menu-box{position:relative;}
@@ -291,7 +294,7 @@
 <body>
 <div id="game"></div>
 <button id="menu-btn" aria-label="Menú" data-ic="menu"></button>
-<canvas id="menu-bg" hidden></canvas>
+<div id="menu-bg" hidden></div>
 <div id="menu" hidden>
   <div id="menu-box">
     <div id="logo"><span>PIXEL</span><span>ENEMIES</span></div>
@@ -333,18 +336,18 @@
     <button id="ov-extra" hidden></button>
   </div>
 </div>
-<script src="src/sound.js?v=31"></script>
-<script src="src/icons.js?v=31"></script>
-<script src="lib/phaser.min.js?v=31"></script>
-<script src="src/map.js?v=31"></script>
-<script src="src/tiles.js?v=31"></script>
-<script src="src/units.js?v=31"></script>
-<script src="src/rules.js?v=31"></script>
-<script src="src/bot.js?v=31"></script>
-<script src="src/game.js?v=31"></script>
-<script src="src/tutorial.js?v=31"></script>
-<script src="src/online-config.js?v=31"></script>
-<script src="src/online.js?v=31"></script>
+<script src="src/sound.js?v=32"></script>
+<script src="src/icons.js?v=32"></script>
+<script src="lib/phaser.min.js?v=32"></script>
+<script src="src/map.js?v=32"></script>
+<script src="src/tiles.js?v=32"></script>
+<script src="src/units.js?v=32"></script>
+<script src="src/rules.js?v=32"></script>
+<script src="src/bot.js?v=32"></script>
+<script src="src/game.js?v=32"></script>
+<script src="src/tutorial.js?v=32"></script>
+<script src="src/online-config.js?v=32"></script>
+<script src="src/online.js?v=32"></script>
 <script>
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>

@@ -1766,7 +1766,7 @@
       const cv = $('menu-bg'), bg = ui._bg || (ui._bg = {});
       const anyOpen = !$('menu').hidden || !$('setup').hidden || !$('net').hidden;
       cv.hidden = !anyOpen;
-      if (!anyOpen) { if (bg.raf) cancelAnimationFrame(bg.raf); bg.raf = 0; return; }
+      if (!anyOpen) { (bg.anims || []).forEach(a => a.pause()); return; }
       if (!bg.world) {
         const COLS = 16, ROWS = 22, W = T.COL_STEP, rnd = (() => { let a = 7; return () => ((a = (a * 16807) % 2147483647) / 2147483647); })();
         const world = document.createElement('canvas');
@@ -1807,41 +1807,37 @@
         }
         bg.world = world;
         bg.clouds = Array.from({ length: 7 }, (_, i) => ({ x: rnd() * world.width, y: 20 + rnd() * 600, s: 1.2 + rnd() * 1.0, v: 4 + rnd() * 5 }));
-        bg.t0 = performance.now();
       }
-      const draw = (now) => {
-        const S = 2, cw = Math.ceil(window.innerWidth / S), ch = Math.ceil(window.innerHeight / S);
-        if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
-        const x = cv.getContext('2d'), w = bg.world, secs = FX() ? (now - bg.t0) / 1000 : 0;
-        x.imageSmoothingEnabled = false;
-        const off = Math.floor(secs * 5) % w.width, top = Math.max(0, Math.floor((w.height - ch) / 2));
-        for (let px = -off; px < cw; px += w.width) x.drawImage(w, 0, top, w.width, ch, px, 0, w.width, ch);
-        // Luz de atardecer arriba y bordes más oscuros para que se lean los botones.
-        const sky = x.createLinearGradient(0, 0, 0, ch);
-        sky.addColorStop(0, 'rgba(255,150,70,.35)'); sky.addColorStop(0.45, 'rgba(255,200,120,0)'); sky.addColorStop(1, 'rgba(20,10,30,.45)');
-        x.fillStyle = sky; x.fillRect(0, 0, cw, ch);
-        x.fillStyle = 'rgba(30,18,8,.15)'; x.fillRect(0, 0, cw, ch);
-        // Nubes: una mancha blanca de píxeles y su sombra en el suelo, que van algo más deprisa que el mundo.
-        for (const c of bg.clouds) {
-          const cx = Math.floor(((c.x + secs * c.v) % (cw + 120)) - 60), cy = Math.floor(c.y % (ch + 40)) - 20;
-          const CLOUD = [[8, 0, 12, 2], [5, 2, 20, 2], [2, 4, 30, 4], [0, 8, 38, 4], [3, 12, 32, 2]];
-          const blob = (dx, dy, color, rows) => { x.fillStyle = color; rows.forEach(([a, b, ww, hh]) => x.fillRect(Math.floor(cx + (a + dx) * c.s), Math.floor(cy + (b + dy) * c.s), Math.ceil(ww * c.s), Math.ceil(hh * c.s))); };
-          blob(8, 30, 'rgba(20,30,50,.16)', CLOUD); // sombra en el suelo
-          blob(0, 0, '#ffffff', CLOUD);
-          blob(0, 0, '#d6e0ee', [[0, 10, 38, 2], [3, 12, 32, 2]]); // panza un poco gris
-        }
-        const vig = x.createRadialGradient(cw / 2, ch * 0.45, Math.min(cw, ch) * 0.3, cw / 2, ch * 0.45, Math.max(cw, ch) * 0.75);
-        vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(20,12,6,.55)');
-        x.fillStyle = vig; x.fillRect(0, 0, cw, ch);
-      };
-      bg.last = 0;
-      const loop = (n) => {
-        if (cv.hidden) { bg.raf = 0; return; }
-        bg.raf = requestAnimationFrame(loop);
-        if (n - bg.last >= 45) { bg.last = n; draw(n); } // unas 20 veces por segundo basta
-      };
-      draw(performance.now());
-      if (FX() && !bg.raf) bg.raf = requestAnimationFrame(loop);
+      // Las capas se dibujan una sola vez y se mueven con la tarjeta gráfica (transform): así va fluido (Alex).
+      if (!bg.layers) {
+        const S = 2, w = bg.world, copies = Math.ceil(Math.max(window.innerWidth, window.innerHeight, 1200) / S / w.width) + 1;
+        const layer = (cw, chh, paint) => {
+          const c = document.createElement('canvas');
+          c.width = cw; c.height = chh;
+          const x = c.getContext('2d'); x.imageSmoothingEnabled = false; paint(x);
+          c.style.width = cw * S + 'px'; c.style.height = chh * S + 'px'; c.style.marginTop = -(chh * S) / 2 + 'px';
+          cv.appendChild(c); return c;
+        };
+        const ground = layer(w.width * copies, w.height, x => { for (let i = 0; i < copies; i++) x.drawImage(w, i * w.width, 0); });
+        // Nubes en un trozo de 600 que se repite; cada nube se dibuja también un trozo a la izquierda para que no se corte.
+        const CW = 600, cc = Math.ceil(w.width * copies / CW) + 1;
+        const CLOUD = [[8, 0, 12, 2], [5, 2, 20, 2], [2, 4, 30, 4], [0, 8, 38, 4], [3, 12, 32, 2]];
+        const sky = layer(CW * cc, w.height, x => {
+          for (let i = -1; i <= cc; i++) for (const c of bg.clouds) {
+            const cx = (c.x % CW) + i * CW, cy = c.y + (w.height - 700) / 2;
+            const blob = (dx, dy, color, rows) => { x.fillStyle = color; rows.forEach(([a, b, ww, hh]) => x.fillRect(Math.floor(cx + (a + dx) * c.s), Math.floor(cy + (b + dy) * c.s), Math.ceil(ww * c.s), Math.ceil(hh * c.s))); };
+            blob(8, 30, 'rgba(20,30,50,.16)', CLOUD);
+            blob(0, 0, '#ffffff', CLOUD);
+            blob(0, 0, '#d6e0ee', [[0, 10, 38, 2], [3, 12, 32, 2]]);
+          }
+        });
+        const shade = document.createElement('div'); shade.className = 'bgshade'; cv.appendChild(shade);
+        const pan = (el, dist, pxPerSec) => el.animate([{ transform: 'translate3d(0,0,0)' }, { transform: `translate3d(${-dist}px,0,0)` }],
+          { duration: dist / pxPerSec * 1000, iterations: Infinity });
+        bg.anims = [pan(ground, w.width * S, 10), pan(sky, CW * S, 22)];
+        bg.layers = true;
+      }
+      for (const a of bg.anims) { if (FX()) a.play(); else a.pause(); }
     },
     hideMenu() { $('menu').hidden = true; },
     // Ajustes: sonido, música, vibración y avisos.
