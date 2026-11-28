@@ -1234,26 +1234,65 @@
     },
     // --- Árbol de tecnologías ---------------------------------------------
     // Ves solo las tuyas. En tu turno puedes investigar; si no, solo mirar.
+    // El árbol de tecnologías dibujado como un circuito verde: un tronco abajo que se abre en ramas,
+    // con cada tecnología en una punta (Alex, a partir de un dibujo de árbol-circuito).
+    techTreeSvg(g, who, selected) {
+      const esc = (x) => String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+      const COL = 86, ROW = 86, PAD = 46, TRUNK = 70;
+      const pos = {};
+      let leaf = 0;
+      // Las hojas, en fila de izquierda a derecha; cada tecnología, encima del medio de las suyas.
+      const place = (id) => {
+        const kids = R.techChildren(id);
+        if (!kids.length) pos[id] = { x: PAD + COL * leaf++ };
+        else { kids.forEach(place); pos[id] = { x: (pos[kids[0]].x + pos[kids[kids.length - 1]].x) / 2 }; }
+      };
+      R.BRANCHES.forEach(b => place(b.id));
+      const W = PAD * 2 + COL * (leaf - 1), H = TRUNK + ROW * 4 + 24;
+      const yOf = (lvl) => H - TRUNK - (lvl - 1) * ROW;
+      Object.keys(pos).forEach(id => { pos[id].y = yOf(R.TECHS[id].level); });
+      const state = (id) => {
+        const have = R.hasTech(g, who, id), problem = R.techProblem(g, who, id);
+        const poorOnly = problem && /oro/.test(problem) && !/necesitas|antes/i.test(problem);
+        return have ? 'have' : (!problem || poorOnly) ? 'can' : 'lock';
+      };
+      const COLOR = { have: '#1f8a3c', can: '#c98a12', lock: '#9fb59a' };
+      // Una pista de circuito: sube, gira a 45 grados, sigue en horizontal y vuelve a subir.
+      const trace = (x1, y1, x2, y2, rise) => {
+        const dx = x2 - x1, sgn = Math.sign(dx), k = Math.min(Math.abs(dx) / 2, 12), ym = y1 - rise;
+        if (!dx) return `M${x1} ${y1}V${y2}`;
+        return `M${x1} ${y1}V${ym}L${x1 + sgn * k} ${ym - k}H${x2 - sgn * k}L${x2} ${ym - 2 * k}V${y2}`;
+      };
+      let lines = '', dots = '', labels = '';
+      // El tronco: varias pistas juntas que suben y se abren hacia las 4 raíces.
+      const roots = R.BRANCHES.map(b => b.id), mid = W / 2;
+      roots.forEach((id, i) => {
+        const x0 = mid + (i - (roots.length - 1) / 2) * 7;
+        const st = state(id);
+        lines += `<path d="${trace(x0, H, pos[id].x, pos[id].y + 7, 26 + i * 4)}" class="tl ${st}"/>`;
+      });
+      for (const id of Object.keys(R.TECHS)) {
+        const t = R.TECHS[id], p = pos[id], st = state(id);
+        for (const k of R.techChildren(id)) lines += `<path d="${trace(p.x, p.y - 7, pos[k].x, pos[k].y + 7, 16)}" class="tl ${state(k)}"/>`;
+        const cost = R.techCost(g, who, id);
+        const sub = st === 'have' ? '✓ tuya' : `${st === 'lock' ? '🔒 ' : ''}${cost} oro`;
+        dots += `<g class="tc ${st}${id === selected ? ' sel' : ''}" data-id="${id}" data-x="${p.x}">`
+          + `<rect x="${p.x - COL / 2 + 2}" y="${p.y - 44}" width="${COL - 4}" height="58" rx="6" class="hit"/>`
+          + (id === selected ? `<circle cx="${p.x}" cy="${p.y}" r="12" class="ring"/>` : '')
+          + `<circle cx="${p.x}" cy="${p.y}" r="7" fill="${st === 'lock' ? '#fbf3dc' : COLOR[st]}" stroke="${COLOR[st]}" stroke-width="3"/>`
+          + `<text x="${p.x}" y="${p.y - 28}" class="tn">${esc(t.label)}</text>`
+          + `<text x="${p.x}" y="${p.y - 15}" class="ts">${esc(sub)}</text></g>`;
+      }
+      return `<div class="tree-wrap"><svg class="ttree" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${lines}${dots}${labels}</svg></div>`;
+    },
     showTechs(selected) {
       const g = state.game, who = state.me === null ? g.turn : state.me, p = g.players[who];
       const canAct = window.PEGame.myTurn() && g.turn === who && g.winner === null;
       const box = $('tech-box');
       const esc = (x) => String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
       let html = `<h2>Tecnologías de ${esc(nameOf(who))}</h2><p class="small">Oro ${p.gold} · Tienes ${p.techs.length} de ${Object.keys(R.TECHS).length}.`
-        + ' Es un árbol: empiezas por una de las 4 de arriba y cada una abre otras. Las de nivel 2 o más piden una ciudad de ese nivel. Toca una para ver todo lo que da.</p>';
-      const card = (id) => {
-        const t = R.TECHS[id], have = R.hasTech(g, who, id), problem = R.techProblem(g, who, id);
-        const poorOnly = problem && /oro/.test(problem) && !/necesitas|antes/i.test(problem);
-        const cls = have ? 'have' : !problem ? 'can' : poorOnly ? 'can poor' : '';
-        const st = have ? '✓ Tuya' : (problem && !poorOnly ? '🔒 ' : '') + `${R.techCost(g, who, id)} oro`;
-        return `<button class="tc ${cls}${id === selected ? ' sel' : ''}" data-id="${id}"><b>${esc(t.label)}</b><span>Nivel ${t.level}</span><span class="st">${st}</span></button>`;
-      };
-      // Cada tecnología con sus hijas debajo, un poco a la derecha y unidas por una raya.
-      const node = (id) => {
-        const kids = R.techChildren(id);
-        return `<div class="tn">${card(id)}${kids.length ? `<div class="tk">${kids.map(node).join('')}</div>` : ''}</div>`;
-      };
-      html += '<div class="tree">' + R.BRANCHES.map(b => `<div class="tb">${node(b.id)}</div>`).join('') + '</div>';
+        + ' Es un árbol: empieza por abajo, en una de las 4 primeras, y cada una abre las de encima (desliza a los lados para verlo entero). Las de nivel 2 o más piden una ciudad de ese nivel. Toca una para ver todo lo que da.</p>';
+      html += ui.techTreeSvg(g, who, selected);
       html += '<div id="tech-detail"></div>';
       box.innerHTML = html;
       const detail = $('tech-detail');
@@ -1287,9 +1326,11 @@
           ui.say(`Has investigado ${R.TECHS[id].label}.` + (what.length ? ` Ya puedes: ${what.join(', ').toLowerCase()}.` : '') + (x.text ? ` ${x.text}.` : ''));
         };
       };
-      box.querySelectorAll('.tc').forEach(el => { el.onclick = () => ui.showTechs(el.dataset.id); });
+      box.querySelectorAll('.tc').forEach(el => { el.onclick = () => ui.showTechs(el.getAttribute('data-id')); });
       show(selected);
       $('tech').hidden = false;
+      const wrap = box.querySelector('.tree-wrap'), sel = selected && box.querySelector(`.tc[data-id="${selected}"]`);
+      if (wrap) wrap.scrollLeft = sel ? Number(sel.getAttribute('data-x')) - wrap.clientWidth / 2 : (wrap.scrollWidth - wrap.clientWidth) / 2;
     },
     // Pantalla que tapa el mapa para pasar el móvil al otro jugador.
     showHandover(first) {

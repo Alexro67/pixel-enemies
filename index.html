@@ -134,7 +134,24 @@
   .tc.can{background:#7a5a1a;opacity:1;box-shadow:inset -2px -2px 0 #4a3510,inset 2px 2px 0 #b08a3a;}
   .tc.poor{opacity:.85;}
   .tc.sel{outline:3px solid #fff6c8;outline-offset:-1px;}
-  #tech-detail{position:sticky;bottom:0;background:#2b1d3a;border:3px solid #120c18;padding:10px;font-size:13px;line-height:1.4;margin-top:6px;}
+  /* Árbol de tecnologías: un circuito verde sobre fondo crema */
+  .tree-wrap{overflow-x:auto;overflow-y:hidden;background:radial-gradient(ellipse at 50% 60%,#fffaea 0%,#f6ecc9 70%,#efe1b4 100%);
+    border:3px solid #120c18;margin:0 0 6px;-webkit-overflow-scrolling:touch;}
+  .ttree{display:block;margin:0 auto;font-family:monospace;}
+  .ttree .tl{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round;}
+  .ttree .tl.have{stroke:#1f8a3c;}
+  .ttree .tl.can{stroke:#c98a12;stroke-dasharray:5 4;}
+  .ttree .tl.lock{stroke:#a9c0a3;}
+  .ttree .tc{cursor:pointer;}
+  .ttree .hit{fill:transparent;}
+  .ttree .tc.sel .hit{fill:rgba(31,138,60,.10);stroke:#1f8a3c;stroke-width:1.5;}
+  .ttree .ring{fill:none;stroke:#1f8a3c;stroke-width:2;}
+  .ttree text{paint-order:stroke;stroke:#fbf3dc;stroke-width:5px;stroke-linejoin:round;}
+  .ttree .tn{font-size:11px;font-weight:bold;text-anchor:middle;fill:#1d3a22;}
+  .ttree .lock .tn{fill:#6f8a6a;}
+  .ttree .ts{font-size:10px;text-anchor:middle;fill:#4a5a3e;}
+  .ttree .can .ts{fill:#9a6608;font-weight:bold;}
+  #tech-detail{position:sticky;bottom:0;max-height:38vh;overflow-y:auto;background:#2b1d3a;border:3px solid #120c18;padding:10px;font-size:13px;line-height:1.4;margin-top:6px;}
   #tech-detail .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px;}
   #tech-detail button{font-size:14px;padding:8px 12px;}
   #tech-detail button.main{background:#2f7a3a;box-shadow:inset -2px -2px 0 #1d4f25,inset 2px 2px 0 #4fa85c;font-weight:bold;}
