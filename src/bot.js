@@ -12,12 +12,12 @@
 
   // Niveles: todos con las mismas reglas; cambia lo bien que juegan.
   const LEVELS = {
-    facil: { label: 'Fácil', attackRound: 14, armyToAttack: 5, cities: 3, armyPerCity: 1, minAttack: 3, misses: 3, strongAt: 1.5, maxArmyPerCity: 1.5,
+    facil: { label: 'Fácil', attackRound: 14, armyToAttack: 5, cities: 3, armyPerCity: 1, minAttack: 3, misses: 3, strongAt: 1.5, pushFrom: 45, maxArmyPerCity: 1.5,
       safety: false, moveToAttack: false, roads: false, expand: false, keepFood: 3 },
-    normal: { label: 'Normal', attackRound: 8, armyToAttack: 4, cities: 5, armyPerCity: 2, minAttack: 0.5, misses: 0, strongAt: 1.2, maxArmyPerCity: 3,
-      safety: true, moveToAttack: true, roads: true, expand: false, keepFood: 0 },
-    dificil: { label: 'Difícil', attackRound: 5, armyToAttack: 3, cities: 8, armyPerCity: 2.5, minAttack: 0, misses: 0, strongAt: 0.9, maxArmyPerCity: 9,
-      safety: true, moveToAttack: true, roads: true, expand: true, keepFood: 0, focus: true },
+    normal: { label: 'Normal', attackRound: 8, armyToAttack: 4, cities: 5, armyPerCity: 2, minAttack: 0.5, misses: 5, strongAt: 1.2, pushFrom: 35, maxArmyPerCity: 3,
+      safety: true, moveToAttack: true, roads: true, expand: false, keepFood: 0, clearCities: true },
+    dificil: { label: 'Difícil', attackRound: 5, armyToAttack: 3, cities: 8, armyPerCity: 2.5, minAttack: 0, misses: 0, strongAt: 0.9, pushFrom: 22, maxArmyPerCity: 9,
+      safety: true, moveToAttack: true, roads: true, expand: true, keepFood: 0, focus: true, clearCities: true, counters: true },
   };
   // Orden en el que investiga (se salta las que aún no puede). No usa murallas.
   // Si tiene que cruzar el mar, antes va a por Pesca y Astilleros (y Armada, si no es Fácil): ver seaTechs.
@@ -42,6 +42,7 @@
     ctx.do = (o) => { const r = R.perform(game, map, o); if (r) orders.push(o); return r; };
     try {
       look(ctx);
+      diplomacy(ctx);
       economy(ctx);
       units(ctx);
       economy(ctx); // lo que sobre después de moverse (por si una tropa ha salido de una casilla)
@@ -54,13 +55,31 @@
     return { orders, game, explored: game.explored[me] };
   }
 
+  // --- Alianzas -------------------------------------------------------------------
+  // La máquina no ofrece alianzas, pero acepta las que le ofrecen si ese jugador no la está atacando
+  // y no es el más fuerte de la partida (para no ayudar al que va ganando). El Fácil acepta siempre.
+  function diplomacy(ctx) {
+    const { game, me, level } = ctx;
+    const offers = Object.keys(game.offers || {}).map(k => k.split('>').map(Number)).filter(([a, b]) => b === me);
+    if (!offers.length) return;
+    const power = (i) => game.cities.filter(c => c.owner === i).reduce((s, c) => s + c.level, 0) + game.units.filter(u => u.owner === i).length;
+    const alive = game.players.map((p, i) => i).filter(i => game.players[i].alive);
+    for (const [from] of offers) {
+      const others = alive.filter(i => i !== from);
+      const avg = others.reduce((s, i) => s + power(i), 0) / Math.max(1, others.length);
+      const leader = power(from) > avg * 1.3; // va claramente por delante
+      const attacking = game.units.some(u => u.owner === from && (() => { const o = R.ownerOfTile(game, u.col, u.row); return o && o.owner === me; })());
+      if (level === LEVELS.facil || (!attacking && !leader)) ctx.do({ a: 'alianza', p: from });
+    }
+  }
+
   // --- Lo que sabe ------------------------------------------------------------
   function look(ctx) {
     const { game, map, me } = ctx;
     ctx.seen = R.visibleTo(game, map, me);
     R.markExplored(game, map, me, ctx.seen);
-    ctx.enemies = game.units.filter(u => u.owner !== me && !u.aboard && ctx.seen.has(K(u.col, u.row)));
-    ctx.knownCities = game.cities.filter(c => c.owner !== me && explored(ctx, c.col, c.row));
+    ctx.enemies = game.units.filter(u => R.foe(game, u.owner, me) && !u.aboard && ctx.seen.has(K(u.col, u.row)));
+    ctx.knownCities = game.cities.filter(c => R.foe(game, c.owner, me) && explored(ctx, c.col, c.row));
     ctx.myCities = game.cities.filter(c => c.owner === me);
   }
   function explored(ctx, col, row) {
@@ -249,7 +268,9 @@
     if (go && !target && seaTarget) { target = seaTarget; sea = true; }
     // ¿Somos más? Entonces no importa tanto perder alguna tropa: hay que romper el frente.
     const foes = ctx.enemies.filter(e => !U[e.type].skills.includes('civil')).length;
-    const strong = go && army.length >= Math.max(3, foes * ctx.level.strongAt);
+    // Con el tiempo se vuelve más atrevido (si no, dos ejércitos iguales se quedan mirándose para siempre).
+    const late = Math.max(0.4, 1 - Math.max(0, game.round - level.pushFrom) / 30);
+    const strong = go && army.length >= Math.max(3, foes * ctx.level.strongAt * late);
     return { go, target, sea, seaTarget, army: army.length, strong };
   }
 
@@ -308,7 +329,7 @@
 
   function soldier(ctx, u) {
     const { game, map, me, level } = ctx;
-    const onEnemyCity = () => { const c = R.cityAt(game, u.col, u.row); return c && c.owner !== me; };
+    const onEnemyCity = () => { const c = R.cityAt(game, u.col, u.row); return c && R.foe(game, c.owner, me); };
     // Curarse si está muy herido y no hay nada que hacer cerca.
     if (R.weak(u) && !u.moved && !u.acted && !onEnemyCity() && !R.healProblem(game, map, u)) {
       const best = bestTarget(ctx, u);
@@ -346,7 +367,7 @@
     const here = { col: u.col, row: u.row, stay: true };
     const all = reach.concat([here]);
     // a) Una ciudad enemiga vacía a su alcance: entrar.
-    const grab = reach.filter(d => { const c = R.cityAt(game, d.col, d.row); return c && c.owner !== me; })
+    const grab = reach.filter(d => { const c = R.cityAt(game, d.col, d.row); return c && R.foe(game, c.owner, me); })
       .map(d => ({ d, t: threat(ctx, u, d.col, d.row) })).sort((a, b) => a.t - b.t)[0];
     if (grab && (ctx.plan.go || grab.t < u.hp)) return grab.d;
     // b) Moverse para atacar (no las tropas pesadas: si se mueven, no disparan).
@@ -374,7 +395,7 @@
     let goal = null;
     if (needsRide(ctx, u)) goal = pickupGoal(ctx, u); // ir a la costa, donde espera el barco
     else if (ctx.plan.go && ctx.plan.target) goal = ctx.plan.target;
-    else if (ctx.plan.go || isScout(ctx, u)) goal = frontier(ctx, u);
+    else if (ctx.plan.go || isScout(ctx, u)) goal = frontier(ctx, u, level.focus);
     if (!goal) {
       // En paz: no quedarse en la casilla de la ciudad (para poder reclutar), pero cerca.
       const c = R.cityAt(game, u.col, u.row);
@@ -403,18 +424,23 @@
   function isScout(ctx, u) {
     const { game, me } = ctx;
     const army = game.units.filter(x => x.owner === me && !U[x.type].skills.includes('civil') && !R.isShip(x)).sort((a, b) => U[b.type].move - U[a.type].move || a.id - b.id);
-    return army.length > 1 && army[0].id === u.id;
+    // Difícil: explora desde el principio con su primera tropa (antes esperaba a tener dos).
+    return (army.length > 1 || (ctx.level.focus && game.round >= 2)) && army[0].id === u.id;
   }
   // La casilla descubierta más cercana que toca otra sin descubrir (para explorar).
-  function frontier(ctx, u) {
+  // far (Difícil): prefiere la frontera que se aleja de casa (los enemigos empiezan lejos), no la más cercana.
+  function frontier(ctx, u, far) {
     const { map } = ctx;
     const f = field(ctx, { col: u.col, row: u.row });
+    const home = far && (ctx.myCities.find(c => c.capital) || ctx.myCities[0]);
     let best = null;
     for (const [k, n] of f) {
-      if (n === 0 || (best && n >= best.n)) continue;
+      if (n === 0) continue;
       const [c, r] = k.split(',').map(Number);
+      const score = home ? n - 0.8 * M.distance(c, r, home.col, home.row) : n;
+      if (best && score >= best.score) continue;
       if (!explored(ctx, c, r)) continue;
-      if (M.neighbors(c, r, map.cols, map.rows).some(([a, b]) => M.tileAt(map, a, b) && !explored(ctx, a, b))) best = { col: c, row: r, n };
+      if (M.neighbors(c, r, map.cols, map.rows).some(([a, b]) => M.tileAt(map, a, b) && !explored(ctx, a, b))) best = { col: c, row: r, n, score };
     }
     return best;
   }
@@ -781,6 +807,7 @@
       // Con comida de sobra, llena las plazas de sus ciudades.
       const wantArmy = p.food > 15 + level.keepFood * 3 ? Math.ceil(ctx.myCities.length * level.maxArmyPerCity) : Math.ceil(ctx.myCities.length * level.armyPerCity + (ctx.plan && ctx.plan.go ? 2 : 0));
       const underAttack = ctx.myCities.some(c => ctx.enemies.some(e => dist(e, c) <= 3 && !U[e.type].skills.includes('civil')));
+      if (level.clearCities) clearCities(ctx);
       let done = !underAttack && recruitShip(ctx);
       // Colonos: si quiere más ciudades, sabe dónde ponerlas y no hay peligro.
       if (!done && cities.length && !underAttack && settlers === 0 && ctx.myCities.length < level.cities && army >= Math.min(2, ctx.myCities.length)) {
@@ -796,13 +823,48 @@
           const ok = types.filter(k => !R.recruitProblem(game, map, c, k) && R.unitCost(game, me, k) <= p.food - keepFood);
           if (!ok.length) continue;
           const ranged = game.units.filter(u => u.owner === me && U[u.type].range > 1).length;
-          ok.sort((a, b) => unitValue(b, ranged, army) - unitValue(a, ranged, army));
+          // Difícil, ya avanzada la partida: más tropas que disparan de lejos (rompen los frentes atascados y disparan por encima del agua).
+          const late = level.counters && game.round >= level.pushFrom && ranged * 2 < army;
+          const val = (k) => unitValue(k, ranged, army) + (level.counters ? counterValue(ctx, c, k) : 0) + (late && U[k].range > 1 ? 4 : 0);
+          ok.sort((a, b) => val(b) - val(a));
           done = !!ctx.do({ a: 'recruit', city: c.id, type: ok[0] });
           if (done) break;
         }
       }
       if (!done) return;
     }
+  }
+  // Normal y Difícil: si una tropa suya está parada en una ciudad que podría reclutar y no hay enemigos cerca,
+  // se aparta a una casilla de al lado para dejar sitio (antes se quedaban sin reclutar con comida de sobra).
+  function clearCities(ctx) {
+    const { game, map, me } = ctx;
+    for (const c of ctx.myCities) {
+      const u = R.unitAt(game, c.col, c.row);
+      if (!u || u.owner !== me || u.moved || R.isShip(u)) continue;
+      if (R.cityUnits(game, c).length >= R.cityCapacity(game, map, c)) continue;
+      if (ctx.enemies.some(e => !U[e.type].skills.includes('civil') && dist(e, c) <= 2)) continue;
+      const near = [...R.reachable(game, map, u).values()].filter(d => !d.embark && dist(d, c) === 1 && !R.cityAt(game, d.col, d.row));
+      if (!near.length) continue;
+      near.sort((a, b) => R.terrainDef(map, u, b.col, b.row, game) - R.terrainDef(map, u, a.col, a.row, game));
+      ctx.do({ a: 'move', u: u.id, col: near[0].col, row: near[0].row });
+    }
+  }
+  // Difícil: elige la tropa que mejor sirve contra las tropas enemigas que ve (piedra, papel o tijera).
+  function counterValue(ctx, city, k) {
+    const { game, map, me } = ctx;
+    const foes = ctx.enemies.filter(e => !U[e.type].skills.includes('civil') && !R.isShip(e));
+    if (!foes.length) return 0;
+    const types = [...new Set(foes.map(e => e.type))];
+    const mine = { id: -5, type: k, owner: me, col: city.col, row: city.row, hp: U[k].hp };
+    let sum = 0;
+    for (const t of types) {
+      const n = foes.filter(e => e.type === t).length;
+      const foe = { id: -6, type: t, owner: foes.find(e => e.type === t).owner, col: city.col, row: city.row, hp: U[t].hp };
+      const a = R.preview(game, map, mine, foe), b = R.preview(game, map, foe, mine);
+      // lo que hago yo menos lo que me hacen, en proporción a la vida de cada uno
+      sum += n * ((a.dealt - a.back) / U[t].hp - (b.dealt - b.back) / U[k].hp);
+    }
+    return 4 * sum / foes.length;
   }
   function unitValue(k, ranged, army) {
     const u = U[k];

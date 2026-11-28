@@ -15,7 +15,7 @@
     hostigador:  { label: 'Hostigador', text: 'después de atacar puede moverse otra vez, aunque ya se hubiera movido antes' },
     explorador:  { label: 'Explorador', text: 've a 2 casillas' },
     civil:       { label: 'Civil', text: 'no ataca ni contraataca' },
-    antiMontada: { label: 'Antijinetes', text: '+2 de defensa contra tropas montadas' },
+    antiMontada: { label: 'Antijinetes', text: 'defensa doble y +50% de ataque contra tropas montadas' },
     implacable:  { label: 'Implacable', text: 'si mata, puede volver a atacar' },
     sanador:     { label: 'Sanador', text: 'en vez de atacar, cura 3 de vida a tus tropas de al lado' },
     barco:       { label: 'Barco', text: 'navega por el agua y no conquista ciudades' },
@@ -85,33 +85,35 @@
     colono:    { label: 'Colono',    hp: 5,  atk: 0, def: 1, move: 1, range: 1, cost: 6, cls: 'infanteria', skills: ['civil'] },
     miliciano: { label: 'Miliciano', hp: 10, atk: 2, def: 2, move: 1, range: 1, cost: 3, cls: 'infanteria', skills: [] },
     arquero:   { label: 'Arquero',   hp: 10, atk: 2, def: 1, move: 1, range: 2, cost: 5, cls: 'tirador', skills: ['distancia'], tech: 'arqueria' },
-    jinete:    { label: 'Jinete',    hp: 10, atk: 2, def: 1, move: 2, range: 1, cost: 6, cls: 'montada', skills: ['hostigador', 'explorador'], tech: 'equitacion' },
-    espadachin: { label: 'Espadachín', hp: 12, atk: 3, def: 3, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['avanza'], tech: 'forja' },
-    lancero:   { label: 'Lancero',   hp: 10, atk: 2, def: 3, move: 1, range: 1, cost: 6, cls: 'infanteria', skills: ['antiMontada'], tech: 'fortificacion' },
-    caballero: { label: 'Caballero', hp: 15, atk: 4, def: 2, move: 2, range: 1, cost: 12, cls: 'montada', skills: ['implacable', 'avanza'], tech: 'caballeria' },
-    canon:     { label: 'Cañón',     hp: 10, atk: 3, def: 1, move: 1, range: 2, cost: 9, cls: 'maquina', skills: ['distancia', 'pesada', 'salpica'], tech: 'polvora', needs: 'taller' },
-    catapulta: { label: 'Catapulta', hp: 8,  atk: 5, def: 0, move: 1, range: 3, cost: 12, cls: 'maquina', skills: ['distancia', 'pesada', 'sinReplica'], tech: 'ingenieria', needs: 'taller' },
+    jinete:    { label: 'Jinete',    hp: 10, atk: 2, def: 1, move: 2, range: 1, cost: 5, cls: 'montada', skills: ['hostigador', 'explorador', 'carga'], tech: 'equitacion' },
+    espadachin: { label: 'Espadachín', hp: 15, atk: 3, def: 3, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['avanza'], tech: 'forja' },
+    lancero:   { label: 'Lancero',   hp: 12, atk: 2, def: 3, move: 1, range: 1, cost: 6, cls: 'infanteria', skills: ['antiMontada'], tech: 'fortificacion' },
+    caballero: { label: 'Caballero', hp: 15, atk: 4, def: 2, move: 2, range: 1, cost: 11, cls: 'montada', skills: ['implacable', 'carga'], tech: 'caballeria' },
+    canon:     { label: 'Cañón',     hp: 12, atk: 4, def: 1, move: 1, range: 2, cost: 10, cls: 'maquina', skills: ['distancia', 'pesada', 'salpica', 'asedio'], tech: 'polvora', needs: 'taller' },
+    catapulta: { label: 'Catapulta', hp: 10, atk: 4, def: 0, move: 1, range: 3, cost: 10, cls: 'maquina', skills: ['distancia', 'pesada', 'sinReplica', 'asedio'], tech: 'ingenieria', needs: 'taller' },
     monje:     { label: 'Monje',     hp: 8,  atk: 0, def: 1, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['sanador', 'civil'], tech: 'monasterios', needs: 'templo' },
     // Barcos: salen del muelle (o puerto) de la ciudad. "sea" = por dónde navegan; "carry" = tropas que llevan.
     barca:     { label: 'Barca',     hp: 8,  atk: 1, def: 1, move: 3, range: 1, cost: 5,  cls: 'naval', skills: ['barco', 'transporte'], tech: 'pesca', sea: ['rio', 'costa'], carry: 2 },
     carabela:  { label: 'Carabela',  hp: 10, atk: 2, def: 2, move: 4, range: 2, cost: 9,  cls: 'naval', skills: ['barco', 'transporte', 'explorador', 'distancia'], tech: 'astilleros', sea: ['costa', 'mar'], carry: 2 },
     galeon:    { label: 'Galeón de guerra', hp: 20, atk: 4, def: 3, move: 2, range: 2, cost: 18, cls: 'naval', skills: ['barco', 'distancia', 'salpica'], tech: 'armada', sea: ['costa', 'mar'], carry: 0 },
     // Criaturas legendarias: salen del Santuario de las leyendas y solo puede haber una de cada por jugador.
-    lamia:     { label: 'Lamia',     hp: 12, atk: 3, def: 2, move: 2, range: 1, cost: 18, cls: 'infanteria', skills: ['legendaria', 'anfibia', 'encanta'], tech: 'mitos', needs: 'santuario' },
-    gigante:   { label: 'Gigante',   hp: 30, atk: 4, def: 3, move: 1, range: 1, cost: 22, cls: 'coloso', skills: ['legendaria', 'derriba', 'explorador', 'avanza'], tech: 'leyendas', needs: 'santuario' },
-    dragon:    { label: 'Dragón',    hp: 20, atk: 5, def: 2, move: 3, range: 1, cost: 30, cls: 'volador', skills: ['legendaria', 'vuela', 'fuego'], tech: 'leyendas', needs: 'santuario' },
+    lamia:     { label: 'Lamia',     hp: 18, atk: 4, def: 3, move: 2, range: 1, cost: 16, cls: 'infanteria', skills: ['legendaria', 'anfibia', 'encanta'], tech: 'mitos', needs: 'santuario' },
+    gigante:   { label: 'Gigante',   hp: 35, atk: 4, def: 4, move: 1, range: 1, cost: 22, cls: 'coloso', skills: ['legendaria', 'derriba', 'explorador', 'avanza'], tech: 'leyendas', needs: 'santuario' },
+    dragon:    { label: 'Dragón',    hp: 28, atk: 5, def: 3, move: 3, range: 1, cost: 26, cls: 'volador', skills: ['legendaria', 'vuela', 'fuego'], tech: 'leyendas', needs: 'santuario' },
   };
   // Tropas propias de cada facción: solo las recluta esa facción (y solo en las partidas nuevas, con facciones).
   // Salen al final de la partida: cada una pide una tecnología de las últimas del árbol (Alex).
   Object.assign(UNITS, {
-    arcabucero:    { label: 'Arcabucero', hp: 10, atk: 3, def: 2, move: 1, range: 2, cost: 7, cls: 'tirador', skills: ['distancia', 'baluarte'], tech: 'polvora', faction: 0 },
-    contrabandista: { label: 'Contrabandista', hp: 8, atk: 2, def: 1, move: 2, range: 1, cost: 6, cls: 'infanteria', skills: ['vado', 'roba'], tech: 'comercio', faction: 1 },
+    arcabucero:    { label: 'Arcabucero', hp: 12, atk: 3, def: 2, move: 1, range: 2, cost: 8, cls: 'tirador', skills: ['distancia', 'baluarte'], tech: 'polvora', faction: 0 },
+    contrabandista: { label: 'Contrabandista', hp: 12, atk: 3, def: 1, move: 2, range: 1, cost: 7, cls: 'infanteria', skills: ['vado', 'roba'], tech: 'comercio', faction: 1 },
     galeote:       { label: 'Galeote', hp: 16, atk: 3, def: 3, move: 3, range: 1, cost: 10, cls: 'naval', skills: ['barco', 'transporte'], tech: 'armada', sea: ['costa', 'mar'], carry: 1, faction: 2 },
-    cazador:       { label: 'Cazador de dragones', hp: 10, atk: 2, def: 1, move: 1, range: 2, cost: 6, cls: 'tirador', skills: ['distancia', 'matadragones'], tech: 'leyendas', faction: 3 },
-    guardian:      { label: 'Guardián de las cuevas', hp: 14, atk: 2, def: 4, move: 1, range: 1, cost: 7, cls: 'infanteria', skills: ['cuevas'], tech: 'montaneros', faction: 4 },
-    aizkolari:     { label: 'Aizkolari', hp: 12, atk: 5, def: 1, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['avanza'], tech: 'tala', faction: 5 },
+    cazador:       { label: 'Cazador de dragones', hp: 10, atk: 3, def: 1, move: 1, range: 2, cost: 7, cls: 'tirador', skills: ['distancia', 'matadragones'], tech: 'leyendas', faction: 3 },
+    guardian:      { label: 'Guardián de las cuevas', hp: 15, atk: 2, def: 4, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['cuevas'], tech: 'montaneros', faction: 4 },
+    aizkolari:     { label: 'Aizkolari', hp: 12, atk: 4, def: 1, move: 1, range: 1, cost: 8, cls: 'infanteria', skills: ['avanza'], tech: 'tala', faction: 5 },
   });
   Object.assign(SKILLS, {
+    carga:        { label: 'Carga', text: 'ataca con +50% a tiradores (arqueros...) y máquinas de guerra' },
+    asedio:       { label: 'Asedio', text: 'no le afecta la defensa extra de murallas, fortificaciones ni terreno' },
     avanza:       { label: 'Avanza', text: 'si mata a la tropa que ataca cuerpo a cuerpo, ocupa su casilla' },
     salpica:      { label: 'Salpicadura', text: 'también hace la mitad de daño a los enemigos que están al lado del objetivo' },
     baluarte:     { label: 'Baluarte', text: '+2 de defensa dentro de una ciudad tuya o sobre tu muralla (se suma a lo demás)' },
@@ -176,7 +178,7 @@
     perLevel: { oro: 1, comida: 1 }, // lo que da cada ciudad por cada nivel, cada turno
     maxLevel: 7,
     levelCost: (level) => 3 * level,    // oro para pasar del nivel "level" al siguiente
-    levelFood: (level) => 2 * level,    // y comida (solo en partidas nuevas: Alex, para que la comida no se acumule)
+    levelFood: (level) => 3 * level,    // y comida (solo en partidas nuevas: Alex, para que la comida no se acumule; 3 desde la revisión)
     levelNeeds: (level) => level,       // edificios que hacen falta en su territorio para subir
     expandCost: 8, expandTech: 'caza',  // ampliar el territorio (un anillo más de casillas): pide esa tecnología
     settlerStep: 3,                     // el colono cuesta 3 más por cada ciudad tuya aparte de la capital y por cada colono tuyo
@@ -286,6 +288,8 @@
     game.routes = [];                   // (las rutas de comercio se quitaron: Alex)
     if (game.units) game.units = game.units.filter(u => UNITS[u.type]); // los mercaderes de partidas de antes se van
     game.explored = game.explored || {}; // jugador -> casillas ya vistas alguna vez ('1' = vista)
+    game.allies = game.allies || [];     // alianzas: "a-b" (el menor primero)
+    game.offers = game.offers || {};     // ofertas de alianza: "de>a" -> ronda
     return game;
   }
   function makeUnit(game, type, owner, col, row) {
@@ -343,7 +347,7 @@
   // Las tropas que van en un barco (u.aboard) no ocupan la casilla: la ocupa el barco.
   function unitAt(game, col, row) { return game.units.find(u => u.col === col && u.row === row && !u.aboard) || null; }
   function enemyNear(game, owner, col, row) {
-    return game.units.some(u => u.owner !== owner && !u.aboard && M.distance(u.col, u.row, col, row) === 1);
+    return game.units.some(u => foe(game, u.owner, owner) && !u.aboard && M.distance(u.col, u.row, col, row) === 1);
   }
   function passengers(game, ship) { return game.units.filter(u => u.aboard === ship.id); }
   function shipRoom(game, ship) { return (UNITS[ship.type].carry || 0) - passengers(game, ship).length; }
@@ -665,7 +669,7 @@
     if (has(unit, 'civil') || unit.acted || unit.aboard || unit.landed || (unit.moved && has(unit, 'pesada'))) return [];
     const out = [];
     for (const store of [game.walls || {}, game.towers || {}]) for (const k of Object.keys(store)) {
-      if (store[k].owner === unit.owner) continue;
+      if (!foe(game, store[k].owner, unit.owner)) continue;
       const [c, r] = k.split(',').map(Number);
       if (M.distance(unit.col, unit.row, c, r) > UNITS[unit.type].range || unitAt(game, c, r)) continue;
       out.push(structAt(game, c, r));
@@ -735,10 +739,12 @@
     const add = (col, row, d) => {
       for (const t of map.tiles) if (Math.abs(t.row - row) <= d && M.distance(t.col, t.row, col, row) <= d) out.add(key(t.col, t.row));
     };
-    for (const u of game.units) if (u.owner === owner) add(u.col, u.row, visionOf(map, u));
-    for (const c of game.cities) if (c.owner === owner) add(c.col, c.row, ECON.cityVision);
+    // Los aliados se ven lo que ve el otro.
+    const mine = (o) => o === owner || allied(game, o, owner);
+    for (const u of game.units) if (mine(u.owner)) add(u.col, u.row, visionOf(map, u));
+    for (const c of game.cities) if (mine(c.owner)) add(c.col, c.row, ECON.cityVision);
     for (const k of Object.keys(game.towers || {})) {
-      if (game.towers[k].owner !== owner) continue;
+      if (!mine(game.towers[k].owner)) continue;
       const [c, r] = k.split(',').map(Number); add(c, r, ECON.towerVision);
     }
     return out;
@@ -900,7 +906,7 @@
         if (!walks(unit, t)) continue;
         if (other && other.owner !== unit.owner) continue;
         const st = structAt(game, c, r), fly = has(unit, 'vuela');
-        if (st && st.owner !== unit.owner && !fly) continue; // por las murallas y torres del enemigo no se pasa (el dragón vuela por encima)
+        if (st && foe(game, st.owner, unit.owner) && !fly) continue; // por las murallas y torres del enemigo no se pasa (el dragón vuela por encima)
         // Por camino (de camino a camino) cuesta medio movimiento, y el camino no para la tropa.
         const road = hasRoad(game, c, r), onRoad = road && hasRoad(game, cur.col, cur.row);
         const stops = (stopsAt(unit, t, game) && !road) || enemyNear(game, unit.owner, c, r);
@@ -909,7 +915,8 @@
         if (best.has(k) && best.get(k) >= left) continue;
         best.set(k, left);
         const path = cur.path.concat([{ col: c, row: r }]);
-        if (!other && !(st && st.owner !== unit.owner)) out.set(k, { col: c, row: r, path });
+        const allyCity = cityAt(game, c, r);
+        if (!other && !(st && st.owner !== unit.owner) && !(allyCity && allied(game, allyCity.owner, unit.owner))) out.set(k, { col: c, row: r, path }); // en la ciudad de un aliado no se entra
         queue.push({ col: c, row: r, left, path });
       }
     }
@@ -988,26 +995,57 @@
   }
   function defenseOf(map, u, game) { return Math.max(0, UNITS[u.type].def + defenseBonus(map, u, game).n); }
   function weak(u) { return u.hp * 2 < UNITS[u.type].hp; } // menos de la mitad de vida
-  // Daño = 3 x ataque - defensa (con el terreno). Herido: 1 menos. Siempre al menos 1.
+  // --- Cuenta del daño (Alex: que la defensa pese tanto como el ataque) ----------------
+  // Fuerza de ataque = ataque x (vida que le queda / vida total). Fuerza de defensa = defensa (con terreno,
+  // fortificación o muralla) x (vida que le queda / vida total). El daño depende de cuánto más fuerte es uno que otro:
+  //   daño = 4,5 x ataque x ataque_fuerza / (ataque_fuerza + defensa_fuerza)
+  // El contraataque se hace con la DEFENSA del que se defiende (las tropas que defienden bien, devuelven bien los golpes).
+  // Así una tropa herida pega y defiende menos, y nadie mata de un golpe a una tropa de su mismo nivel.
+  const COMBAT_K = 4.5;
+  const clsOf = (u) => UNITS[u.type].cls;
+  function attackPower(att, def) {
+    let a = UNITS[att.type].atk;
+    if (has(att, 'antiMontada') && clsOf(def) === 'montada') a *= 1.5;              // el lancero también ataca mejor a los jinetes
+    if (has(att, 'carga') && (clsOf(def) === 'tirador' || clsOf(def) === 'maquina')) a *= 1.5; // la caballería arrolla a tiradores y máquinas
+    if (has(att, 'matadragones') && has(def, 'legendaria')) a *= 2;                 // el cazador de dragones
+    return a;
+  }
+  function defensePower(map, def, att, game) {
+    let d;
+    if (has(att, 'asedio')) { // las máquinas de asedio no se fijan en murallas, fortificaciones ni terreno
+      const b = defenseBonus(map, def, game);
+      d = Math.max(0, UNITS[def.type].def + b.minus);
+    } else d = defenseOf(map, def, game);
+    if (has(def, 'antiMontada') && clsOf(att) === 'montada') d *= 2;
+    return d;
+  }
+  const hpFrac = (u, hp) => Math.max(0, hp === undefined ? u.hp : hp) / UNITS[u.type].hp;
+  // Daño que hace "att" al atacar a "def" (attHp: vida del atacante si no es la de ahora).
   function damage(game, map, att, def, attHp) {
-    const hp = attHp === undefined ? att.hp : attHp;
-    const hurt = hp * 2 < UNITS[att.type].hp ? 1 : 0;
-    const anti = has(def, 'antiMontada') && UNITS[att.type].cls === 'montada' ? 2 : 0;
-    const n = Math.max(1, 3 * UNITS[att.type].atk - defenseOf(map, def, game) - anti - hurt);
-    return has(att, 'matadragones') && has(def, 'legendaria') ? 2 * n : n; // el cazador de dragones, doble a las legendarias
+    const a = attackPower(att, def);
+    if (a <= 0) return 0;
+    const A = a * hpFrac(att, attHp), D = defensePower(map, def, att, game) * hpFrac(def);
+    return Math.max(1, Math.round(COMBAT_K * a * A / (A + D)));
+  }
+  // Contraataque de "def" a "att" cuando a "def" le quedan defHp de vida.
+  function counterDamage(game, map, att, def, defHp) {
+    const d = defensePower(map, def, att, game);
+    if (d <= 0) return 0;
+    const A = attackPower(att, def) * hpFrac(att), D = d * hpFrac(def, defHp);
+    return Math.max(1, Math.round(COMBAT_K * d * D / (A + D)));
   }
   function inRange(att, def) { return M.distance(att.col, att.row, def.col, def.row) <= UNITS[att.type].range; }
 
   function targets(game, unit) {
     if (has(unit, 'civil') || unit.acted || unit.aboard || unit.landed || (unit.moved && has(unit, 'pesada'))) return [];
-    return game.units.filter(u => u.owner !== unit.owner && !u.aboard && inRange(unit, u));
+    return game.units.filter(u => foe(game, u.owner, unit.owner) && !u.aboard && inRange(unit, u));
   }
   // Lo que pasaría si "att" ataca a "def", sin cambiar nada.
   function preview(game, map, att, def) {
     const dealt = damage(game, map, att, def);
     const defLeft = def.hp - dealt;
     let back = 0;
-    if (defLeft > 0 && inRange(def, att) && !has(def, 'sinReplica') && !has(def, 'civil')) back = damage(game, map, def, att, defLeft);
+    if (defLeft > 0 && inRange(def, att) && !has(def, 'sinReplica') && !has(def, 'civil')) back = counterDamage(game, map, att, def, defLeft);
     return { dealt: Math.min(dealt, def.hp), back: Math.min(back, att.hp), kills: defLeft <= 0, dies: back >= att.hp,
       burns: fireTargets(game, att, def).map(x => ({ id: x.id, dealt: Math.min(x.hp, fireDamage(game, map, att, x)) })),
       charms: has(att, 'encanta') && defLeft > 0, splash: has(att, 'salpica'),
@@ -1016,9 +1054,9 @@
   // Fuego del dragón: los enemigos de las casillas que tocan a la vez al dragón y al objetivo.
   function fireTargets(game, att, def) {
     // Salpicadura (cañón, galeón): los enemigos que están al lado del objetivo.
-    if (has(att, 'salpica')) return game.units.filter(u => u.owner !== att.owner && u !== def && !u.aboard && M.distance(u.col, u.row, def.col, def.row) === 1);
+    if (has(att, 'salpica')) return game.units.filter(u => foe(game, u.owner, att.owner) && u !== def && !u.aboard && M.distance(u.col, u.row, def.col, def.row) === 1);
     if (!has(att, 'fuego')) return [];
-    return game.units.filter(u => u.owner !== att.owner && u !== def && !u.aboard
+    return game.units.filter(u => foe(game, u.owner, att.owner) && u !== def && !u.aboard
       && M.distance(u.col, u.row, att.col, att.row) === 1 && M.distance(u.col, u.row, def.col, def.row) === 1);
   }
   function fireDamage(game, map, att, u) { return Math.max(1, Math.floor(damage(game, map, att, u) / 2)); }
@@ -1078,13 +1116,21 @@
   function checkWinner(game) {
     game.players.forEach((p, i) => {
       const was = p.alive;
-      p.alive = game.cities.some(c => c.owner === i);
+      p.alive = !p.resigned && game.cities.some(c => c.owner === i);
       if (was && !p.alive) {
         game.units = game.units.filter(u => u.owner !== i);
         game.events.push({ kind: 'eliminado', player: i });
       }
     });
     const alive = game.players.map((p, i) => (p.alive ? i : -1)).filter(i => i >= 0);
+    // Los que ya no juegan, fuera de las alianzas.
+    if (game.allies) game.allies = game.allies.filter(k => k.split('-').every(x => alive.includes(Number(x))));
+    if (game.offers) for (const k of Object.keys(game.offers)) if (!k.split('>').every(x => alive.includes(Number(x)))) delete game.offers[k];
+    // Si solo quedan aliados entre ellos, se acaban las alianzas: tienen que pelear (diseño).
+    if (alive.length >= 2 && alive.every(a => alive.every(b => a === b || allied(game, a, b)))) {
+      game.allies = []; game.offers = {};
+      game.events.push({ kind: 'sinAlianzas' });
+    }
     if (alive.length === 1) game.winner = alive[0];
     else if (alive.length === 0) game.winner = -1;
   }
@@ -1103,7 +1149,7 @@
     game.cities.forEach(c => { if (c.owner === next) c.trades = 0; });
     for (const c of game.cities) {
       const u = unitAt(game, c.col, c.row);
-      if (!u || u.owner !== next || c.owner === next) continue;
+      if (!u || u.owner !== next || c.owner === next || allied(game, c.owner, next)) continue;
       const from = c.owner;
       c.owner = next; c.capital = false;
       game.units.forEach(x => { if (x.home === c.id) x.home = null; }); // las tropas que salieron de allí ya no cuentan
@@ -1129,6 +1175,56 @@
   function canDoSomething(game, map, u) {
     return reachable(game, map, u).size > 0 || targets(game, u).length > 0 || structTargets(game, u).length > 0 || !healProblem(game, map, u) || !blessProblem(game, map, u)
       || (u.type === 'colono' && !foundProblem(game, map, u));
+  }
+
+  // --- Alianzas ------------------------------------------------------------------
+  // Dos jugadores aliados no se pueden atacar, ven lo que ve el otro y no entran en sus ciudades.
+  // Uno la ofrece en su turno y el otro la acepta en el suyo. Se puede romper en tu turno.
+  const pairKey = (a, b) => Math.min(a, b) + '-' + Math.max(a, b);
+  function allied(game, a, b) { return a !== b && !!game && !!game.allies && game.allies.includes(pairKey(a, b)); }
+  function foe(game, a, b) { return a !== b && !allied(game, a, b); }
+  function allianceProblem(game, p) {
+    const me = game.turn, x = game.players[p];
+    if (!x || p === me) return 'No.';
+    if (!x.alive) return 'Ese jugador ya no juega.';
+    if (allied(game, me, p)) return 'Ya sois aliados.';
+    if (game.offers && game.offers[me + '>' + p] !== undefined) return 'Ya le has ofrecido una alianza: tiene que aceptarla en su turno.';
+    if (game.players.filter(q => q.alive).length < 3) return 'Con solo dos jugadores no hay alianzas.';
+    return null;
+  }
+  function offerAlliance(game, map, p) {
+    ensure(game);
+    if (allianceProblem(game, p)) return null;
+    const me = game.turn;
+    if (game.offers[p + '>' + me] !== undefined) { // el otro ya la había ofrecido: aceptada
+      delete game.offers[p + '>' + me];
+      game.allies.push(pairKey(me, p));
+      game.events.push({ kind: 'alianza', a: me, b: p });
+      checkWinner(game);
+      return 'aceptada';
+    }
+    game.offers[me + '>' + p] = game.round;
+    return 'ofrecida';
+  }
+  function breakAlliance(game, map, p) {
+    ensure(game);
+    const me = game.turn;
+    if (!allied(game, me, p) && game.offers[me + '>' + p] === undefined && game.offers[p + '>' + me] === undefined) return null;
+    game.allies = game.allies.filter(k => k !== pairKey(me, p));
+    delete game.offers[me + '>' + p]; delete game.offers[p + '>' + me];
+    return true;
+  }
+  // Rendirse (o que el creador de una partida online eche a quien ya no juega): ese jugador sale de la partida,
+  // sus tropas desaparecen y sus ciudades se quedan vacías para quien las conquiste.
+  function resign(game, map, p) {
+    ensure(game);
+    const x = game.players[p];
+    if (!x || !x.alive || game.winner !== null) return null;
+    x.resigned = true;
+    game.units = game.units.filter(u => u.owner !== p);
+    checkWinner(game);
+    game.events.push({ kind: 'rendido', player: p });
+    return true; // (si era su turno, quien llama pasa el turno después)
   }
 
   // --- Monje: cura a las tropas de al lado ----------------------------------
@@ -1248,6 +1344,9 @@
       case 'sanar': return u && bless(game, map, u);
       case 'tech': return research(game, game.turn, o.id);
       case 'end': endTurn(game, map); return true;
+      case 'alianza': return offerAlliance(game, map, o.p);
+      case 'romper': return breakAlliance(game, map, o.p);
+      case 'rendirse': return resign(game, map, o.p);
       default: return null;
     }
   }
@@ -1284,7 +1383,7 @@
     cutDown(t);
     return true;
   }
-  const api = { freeDocks, levelFood, canOfferFell, fellProblem, fell, roadCost, fortCost, structCost, FACTIONS, PERK_NUMBERS, perk, factionUnit, techDetails, TECHS, BRANCHES, hasTech, techCost, techProblem, research, techsOfBranch, branchLabel, techChildren, rootOf,
+  const api = { allied, foe, allianceProblem, offerAlliance, breakAlliance, resign, freeDocks, levelFood, canOfferFell, fellProblem, fell, roadCost, fortCost, structCost, FACTIONS, PERK_NUMBERS, perk, factionUnit, techDetails, TECHS, BRANCHES, hasTech, techCost, techProblem, research, techsOfBranch, branchLabel, techChildren, rootOf,
     blessTargets, blessProblem, bless, levelNeedsFor, applyCleared, perform, unitById, UNITS, SKILLS, CLASSES, TECH_TERRAIN, ARMIES, GROUND, ECON, BUILDINGS, RECRUITABLE, has, visionOf, newGame, unitAt, reachable, targets, preview, move, attack,
     endTurn, defenseOf, terrainDef, weak, canDoSomething, key,
     cityAt, cityById, ownerOfTile, cityTiles, cityLevel, cityIncome, playerIncome, cityUnits, cityCapacity,
