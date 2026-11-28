@@ -1,6 +1,6 @@
-const CACHE = 'pixel-enemies-v25';
+const CACHE = 'pixel-enemies-v26';
 const FILES = ['./', 'index.html', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png',
-  'lib/phaser.min.js', 'src/map.js', 'src/tiles.js', 'src/units.js', 'src/rules.js', 'src/bot.js', 'src/game.js',
+  'lib/phaser.min.js', 'src/sound.js', 'src/map.js', 'src/tiles.js', 'src/units.js', 'src/rules.js', 'src/bot.js', 'src/game.js', 'src/tutorial.js',
   'src/online-config.js', 'src/online.js'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))));

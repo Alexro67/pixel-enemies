@@ -365,7 +365,7 @@
       players: doc.seats.map(x => x.faction) };
     hidePanel();
     document.body.classList.add('online-game');
-    $('net-btn').textContent = 'Mis partidas';
+    $('net-btn').textContent = '🌐 Mis partidas';
     const seen = local.get('seen.' + doc.code, -1);
     let turns = [];
     if (seen < doc.n - 1) {

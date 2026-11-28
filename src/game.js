@@ -18,7 +18,7 @@
     type: localGet('pe.type', 'costas'),
     abundance: localGet('pe.abundance', 'normal'),
     armies: ({ cerca: 'prueba', lejos: 'real' })[localGet('pe.armies', 'prueba')] || localGet('pe.armies', 'prueba'),
-    fog: false,
+    fog: localGet('pe.fog', '0') === '1',
     map: null,
     game: null,
     me: null,      // en partidas online: qué jugador eres tú (null = todos en el mismo móvil)
@@ -30,11 +30,23 @@
   const factionOf = (owner) => state.game.players[owner].faction;
   const nameOf = (owner) => FACTION_NAMES[factionOf(owner)];
   const sc0 = () => window.PEGame || {};
+  // Sonido y vibración (src/sound.js). Si no hay, no pasa nada.
+  const snd = (n, d) => { if (window.PESound) window.PESound.play(n, d); };
   const unitName = (u) => `${R.UNITS[u.type].label} de ${nameOf(u.owner)}`;
   // La capital se llama como la facción; las demás llevan un número (Irun 2, Irun 3...).
   const isBot = (owner) => !!(state.game && state.game.players[owner] && state.game.players[owner].bot);
   const humans = () => state.game.players.map((p, i) => i).filter(i => !state.game.players[i].bot);
   // Nombre para los carteles: "Irun (máquina)" si lo lleva el bot.
+  // Iconos: lo que da un edificio (🪙+2 🌾+1) y el dibujo de una tropa para los botones.
+  const ICON = { oro: '🪙', comida: '🌾' };
+  const givesIcons = (g) => Object.entries(g).map(([k, v]) => `${ICON[k] || k}+${v}`).join(' ');
+  const RES_ICON = { caza: '🦌', pesca: '🐟', trigo: '🌾', mineral: '⛏️', lena: '🪵' };
+  const unitPic = (type, owner) => {
+    const sc = window.PEGame, k = `u_${type}_${factionOf(owner)}`;
+    return sc && sc.textures && sc.textures.exists(k) ? sc.textures.get(k).getSourceImage().toDataURL() : '';
+  };
+  // La persona que mira el móvil: en online tú; contra la máquina, la única persona; si sois varios en el mismo móvil, nadie en concreto.
+  const viewer = () => (state.me !== null ? state.me : state.game && humans().length === 1 ? humans()[0] : null);
   const label = (owner) => nameOf(owner) + (isBot(owner) ? ' (máquina)' : '');
   const cityName = (c) => FACTION_NAMES[state.game.players[c.origin].faction] + (c.number > 1 ? ' ' + c.number : '');
   // Números del daño que vas a hacer: con fondo oscuro, para que se lean encima de cualquier cosa.
@@ -84,9 +96,11 @@
       window.PEGame = this;
       if (window.PEOnline && window.PEOnline.boot()) return; // enlace de partida online
       this.startLocal();
+      ui.showMenu();
     }
     // Partida en un solo móvil: la guardada, o una nueva.
     startLocal() {
+      state.tutorial = false;
       const asked = new URLSearchParams(location.search).get('mapa');
       const saved = loadGame();
       if (saved && (!asked || asked === saved.seed)) this.startGame(saved);
@@ -131,31 +145,37 @@
     // --- Partida -------------------------------------------------------------
     // saved: { seed, size, type, abundance, armies, game } o solo { seed } para una nueva.
     startGame(saved) {
-      const online = !!saved.online;
+      const online = !!saved.online, tuto = !!saved.tutorial;
+      state.tutorial = tuto;
+      if (tuto) saved = { seed: window.PETutorial.SEED, size: 'mini', type: 'continente', abundance: 'normal', armies: 'prueba', fog: false, players: [0, 1], game: null, tutorial: true };
       state.me = online ? saved.me : null;
       state.names = online ? saved.names : null;
       state.orders = saved.orders || [];
       document.body.classList.toggle('online', online);
       if (online) state.fog = true; // en online la niebla va siempre puesta
       const players = saved.players || (saved.game ? saved.game.players.map(p => p.faction) : PLAYERS);
-      if (saved.game || online) {
+      if (saved.game || online || tuto) {
         state.size = saved.size; state.type = saved.type; state.abundance = saved.abundance; state.armies = ({ cerca: 'prueba', lejos: 'real' })[saved.armies] || saved.armies;
+        if (!online) state.fog = !!saved.fog;
       }
       // gen: versión del generador de mapas (2 = costas con bahías). Las partidas guardadas antes siguen con su mapa de siempre.
       state.gen = saved.game || online ? (saved.gen || 1) : M.GEN;
       const map = M.generate({ seed: saved.seed, size: state.size, type: state.type, abundance: state.abundance, players: players.length, gen: state.gen });
       state.map = map;
       state.game = saved.game || R.newGame({ map, players, close: state.armies === 'prueba', army: state.armies });
-      if (!saved.game && !online) state.game.players.forEach((p, i) => { if (BOTS[i]) p.bot = BOTS[i]; });
+      if (tuto) { window.PETutorial.setup(state.game, map); state.game.players[1].bot = 'tutorial'; }
+      else if (!saved.game && !online) state.game.players.forEach((p, i) => { if (BOTS[i]) p.bot = BOTS[i]; });
       state.viewer = null;
       R.applyCleared(state.game, map);
       this.drawMap();
       this.drawUnits();
       this.applyFog();
       this.fitCamera();
+      this.news(true);
       ui.onMap(map);
       if (online) { if (state.game.winner !== null) ui.showWinner(); return; }
       saveGame();
+      if (tuto) { ui.onTurn(); this.focusPlayer(); return; }
       if (state.game.winner !== null) ui.showWinner();
       else if (isBot(state.game.turn) && !saved.game) ui.showStart(() => this.runBots());
       else if (isBot(state.game.turn)) this.runBots();
@@ -172,10 +192,10 @@
         if (!humans().some(i => state.game.players[i].alive)) break;
         const who = state.game.turn;
         ui.onTurn();
-        ui.say(`Juega ${label(who)}...`);
+        ui.say(`🤖 ${FACTION_NAMES[factionOf(who)]}...`);
         await this.wait(250);
         const start = JSON.parse(JSON.stringify(state.game));
-        const res = window.PEBot.playTurn(state.game, state.map);
+        const res = state.game.players[who].bot === 'tutorial' ? this.passTurn() : window.PEBot.playTurn(state.game, state.map);
         $('bot-skip').hidden = false;
         await this.replay(start, res.orders, 1.6);
         $('bot-skip').hidden = true;
@@ -184,13 +204,40 @@
         R.applyCleared(state.game, state.map);
         if (this.skip) this.drawMap();
         this.drawUnits(); this.applyFog();
+        this.news(); // si se ha saltado, aquí suenan las conquistas
         saveGame();
       }
       this.botsRunning = false;
       if (g0 && state.game.winner !== null) { ui.showWinner(); return; }
       if (!humans().some(i => state.game.players[i].alive)) { ui.showLost(); return; }
       this.drawUnits(); this.applyFog();
+      if (state.tutorial) { ui.onTurn(); this.focusPlayer(); window.PETutorial.event('turn'); return; }
       ui.showHandover(false);
+    }
+    // La máquina del tutorial no hace nada: solo pasa turno.
+    passTurn() {
+      const game = JSON.parse(JSON.stringify(state.game));
+      R.perform(game, state.map, { a: 'end' });
+      return { orders: [{ a: 'end' }], game };
+    }
+    // Tutorial: una flecha que bota encima de una casilla.
+    pointAt(col, row) {
+      this.clearPoint();
+      const p = this.unitPos(col, row);
+      const g = this.add.graphics().setDepth(9998);
+      g.fillStyle(0xffe14a, 1).lineStyle(3, 0x120c18, 1);
+      g.beginPath(); g.moveTo(-11, -16); g.lineTo(11, -16); g.lineTo(0, 0); g.closePath(); g.fillPath(); g.strokePath();
+      g.fillRect(-4, -30, 8, 15); g.strokeRect(-4, -30, 8, 15);
+      g.x = p.x; g.y = p.y - 34;
+      this.layer.add(g);
+      this.pointer = g;
+      this.pointTween = this.tweens.add({ targets: g, y: g.y - 10, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      this.panTo(col, row);
+    }
+    clearPoint() {
+      if (this.pointTween) this.pointTween.stop();
+      if (this.pointer) this.pointer.destroy();
+      this.pointer = null; this.pointTween = null;
     }
 
     drawMap() {
@@ -419,6 +466,7 @@
       this.selectTile(M.tileAt(state.map, u.col, u.row));
       const game = state.game, map = state.map;
       if (u.owner === game.turn) {
+        if (!this.replaying) { snd('elegir'); if (state.tutorial && window.PETutorial) window.PETutorial.event('unit', u); }
         this.moves = R.reachable(game, map, u);
         for (const m of this.moves.values()) {
           const o = T.tileOrigin(m.col, m.row);
@@ -464,6 +512,7 @@
       const path = this.order({ a: 'move', u: u.id, col: dest.col, row: dest.row });
       if (!path) { this.busy = false; return; }
       const v = this.unitViews.get(u.id);
+      if (v.visible || !this.isHidden(dest.col, dest.row)) snd(R.isShip(u) ? 'barco' : 'mover');
       if (!u.aboard && !v.visible && !this.isHidden(path[0].col, path[0].row)) v.setVisible(true); // baja del barco
       if (dest.cave) { // guardián de las cuevas: se mete en la roca y sale en la otra montaña
         const p = this.unitPos(dest.col, dest.row);
@@ -485,12 +534,12 @@
       this.busy = false;
       const ship = R.shipOf(state.game, u);
       if (ship) { this.drawUnits(); this.refreshAll(); }
-      if (this.replaying) { ui.say(ship ? `${unitName(u)} sube a ${R.UNITS[ship.type].label.toLowerCase()}.` : `${unitName(u)} se mueve.`); return; }
-      if (ship) { this.selectUnit(null); ui.say(`${R.UNITS[u.type].label} sube a ${R.UNITS[ship.type].label.toLowerCase()}. Mueve el barco y, en otro turno, baja la tropa a tierra.`); return; }
-      if (u.landed && !this.isHidden(u.col, u.row)) { this.selectUnit(null); ui.say(`${R.UNITS[u.type].label} baja a tierra. Este turno ya no puede atacar.`); return; }
+      if (this.replaying) return;
+      if (ship) { this.selectUnit(null); return; }
+      if (u.landed && !this.isHidden(u.col, u.row)) { this.selectUnit(null); return; }
       // Si después de moverse puede atacar, se queda seleccionada.
       if (R.targets(state.game, u).some(e => !this.isHidden(e.col, e.row))) this.selectUnit(u);
-      else { this.selectUnit(null); ui.say(`${R.UNITS[u.type].label} se ha movido.`); }
+      else this.selectUnit(null);
     }
 
     async doAttack(att, def) {
@@ -506,6 +555,7 @@
       const burnViews = (result.burns || []).map(b => ({ b, v: this.unitViews.get(b.id) })).filter(x => x.v);
       await this.strike(va, vd, ranged, result.dealt);
       // Fuego del dragón: también quema a los de al lado.
+      if (burnViews.length && !result.splash) snd('fuego');
       if (burnViews.length) await Promise.all(burnViews.map(({ b, v }) => (result.splash ? this.splashHit(v, b.dealt) : this.burn(va, v, b.dealt))));
       if (result.back > 0) {
         vd.img.setFlipX(va.x < vd.x);
@@ -513,6 +563,7 @@
       }
       const dead = [[def, vd], [att, va]].filter(([u]) => u.hp <= 0)
         .concat(burnViews.filter(({ b }) => !R.unitById(state.game, b.id)).map(({ v }) => [{ hp: 0 }, v]));
+      if (dead.length) snd(dead.some(([u]) => u.type && R.isShip(u)) ? 'hundir' : 'muere');
       await Promise.all(dead.map(([, v]) => this.tween({ targets: v, alpha: 0, y: v.y + 6, duration: 380 })));
       if (result.advanced) { // avanza a la casilla del que ha matado
         const p = this.unitPos(result.advanced.col, result.advanced.row);
@@ -527,23 +578,14 @@
       const canLeave = !this.replaying && att.hp > 0 && state.game.winner === null && R.reachable(state.game, state.map, att).size > 0;
       const again = !this.replaying && att.hp > 0 && state.game.winner === null && result.kills && R.targets(state.game, att).some(e => !this.isHidden(e.col, e.row));
       this.selectUnit(canLeave || again ? att : null);
-      let msg = `${unitName(att)} ataca al ${unitName(def)} y le quita ${result.dealt}.`;
-      if (result.kills) msg += R.isShip(def) ? ' ¡Lo hunde!' : ' ¡Lo elimina!';
-      if (result.drowned) msg += ` Se hunden con él ${result.drowned} tropa${result.drowned > 1 ? 's' : ''} que llevaba.`;
-      else if (result.back) msg += ` Contraataque: le devuelve ${result.back}` + (result.dies ? ' y lo elimina.' : '.');
-      if (burnViews.length) msg += ` ${result.splash ? 'La salpicadura alcanza' : 'Su fuego quema'} a ${burnViews.length} tropa${burnViews.length > 1 ? 's' : ''} más` + (result.burned ? ` y elimina a ${result.burned}.` : '.');
-      if (result.advanced) msg += ' Avanza a su casilla.';
-      if (result.charms && def.hp > 0) msg += ` ¡Lo encanta: no podrá moverse en su próximo turno!`;
-      if (result.stole) msg += ` ¡Le roba ${result.stole} de oro a ${nameOf(def.owner)}!`;
-      if (canLeave) msg += ' Aún puede moverse.';
-      if (again) msg += ' ¡Implacable: puede volver a atacar!';
-      ui.say(msg);
       if (state.game.winner !== null && !this.replaying) ui.showWinner();
     }
     // Un golpe: el atacante se lanza (o dispara una flecha) y sale el daño flotando.
     async strike(from, to, ranged, dmg) {
+      const type = this.unitTypeOf(from) || 'miliciano';
       if (ranged) {
-        const ball = R.UNITS[(this.unitTypeOf(from) || 'arquero')].cls === 'maquina';
+        const ball = R.UNITS[type].cls === 'maquina' || type === 'galeon';
+        snd(ball ? 'canon' : 'flecha');
         const a = this.add.image(from.x, from.y - 18, ball ? 'ball' : 'arrow').setDepth(9999);
         a.setRotation(Math.atan2(to.y - from.y, to.x - from.x));
         this.layer.add(a);
@@ -554,6 +596,7 @@
         await this.tween({ targets: from, x: bx + (to.x - bx) * 0.45, y: by + (to.y - by) * 0.45, duration: 110, ease: 'Quad.easeIn' });
         this.tween({ targets: from, x: bx, y: by, duration: 160, ease: 'Quad.easeOut' });
       }
+      if (!ranged) snd(type === 'dragon' ? 'fuego' : 'espada'); else snd('golpe');
       to.img.setTintFill(0xffffff);
       this.time.delayedCall(90, () => to.img.clearTint());
       const t = this.add.text(to.x, to.y - 40, `-${dmg}`, { fontFamily: 'monospace', fontStyle: 'bold', fontSize: '14px',
@@ -593,8 +636,19 @@
     tween(cfg) { return new Promise(res => this.tweens.add({ ...cfg, onComplete: () => res() })); }
     wait(ms) { return new Promise(res => this.time.delayedCall(ms, res)); }
 
-    endTurn() {
+    endTurn(sure) {
       if (this.busy || state.game.winner !== null || !this.myTurn()) return;
+      if (!sure && !state.tutorial && localGet('pe.warnEnd', '1') === '1') {
+        const w = this.leftovers();
+        if (w) {
+          snd('aviso');
+          ui.overlay('¿Pasar el turno?', w.text + ' ¿Pasar igualmente?', 'Pasar turno', '#2f7a3a', () => this.endTurn(true), true, {
+            cancel: 'Seguir jugando', onCancel: () => { if (w.unit) { this.panTo(w.unit.col, w.unit.row); this.selectUnit(w.unit); } },
+            extra: 'Pasar y no volver a avisar', onExtra: () => { localSet('pe.warnEnd', '0'); this.endTurn(true); } });
+          return;
+        }
+      }
+      snd('toque');
       if (state.me === null) state.viewer = state.game.turn; // mientras juegan los bots, se ve lo que ve esta persona
       this.order({ a: 'end' });
       if (state.me !== null) { // online: se manda el turno y los demás lo verán
@@ -611,15 +665,27 @@
       else ui.showHandover(false);
     }
 
+    // Lo que te queda por hacer antes de pasar turno (null si nada).
+    leftovers() {
+      const g = state.game, map = state.map, me = g.turn;
+      const idle = g.units.filter(u => u.owner === me && !u.moved && !u.acted && !u.aboard && R.canDoSomething(g, map, u) && !this.isHidden(u.col, u.row));
+      const recruit = g.cities.filter(c => c.owner === me && Object.keys(R.UNITS).some(t => !R.recruitProblem(g, map, c, t)));
+      if (!idle.length && !recruit.length) return null;
+      const bits = [];
+      if (idle.length) bits.push(idle.length === 1 ? 'Te queda 1 tropa que aún puede hacer algo' : `Te quedan ${idle.length} tropas que aún pueden hacer algo`);
+      if (recruit.length) bits.push(`${bits.length ? 'y tienes' : 'Tienes'} comida para reclutar en ${recruit.slice(0, 2).map(cityName).join(' y ')}${recruit.length > 2 ? ' y más' : ''}`);
+      return { text: bits.join(' ') + '.', unit: idle[0] };
+    }
+
     // --- Acciones de ciudad y de tropa (botones de abajo) -------------------
     doFound(u) {
       const problem = R.foundProblem(state.game, state.map, u);
-      if (problem) { ui.say(`Aquí no se puede fundar: ${problem}`); return; }
+      if (problem) { ui.say(`⚠️ ${problem}`); return; }
       const city = this.order({ a: 'found', u: u.id });
       if (!city) return;
+      snd('fundar');
       this.drawUnits(); this.applyFog(); saveGame(); ui.refreshRes();
       this.showTile(M.tileAt(state.map, city.col, city.row));
-      ui.say(`¡Nueva ciudad: ${cityName(city)}! Su territorio son las casillas de alrededor que no eran de nadie.`);
     }
     // Golpear una muralla o torre enemiga.
     async doHit(u, s) {
@@ -631,6 +697,7 @@
       const va = this.unitViews.get(u.id), to = this.unitPos(s.col, s.row);
       if (va) {
         va.img.setFlipX(to.x < va.x);
+        snd(ranged ? (R.UNITS[u.type].cls === 'maquina' || u.type === 'galeon' ? 'canon' : 'flecha') : 'espada');
         if (ranged) {
           const a = this.add.image(va.x, va.y - 18, R.UNITS[u.type].cls === 'maquina' ? 'ball' : 'arrow').setDepth(9999);
           a.setRotation(Math.atan2(to.y - va.y, to.x - va.x)); this.layer.add(a);
@@ -642,6 +709,7 @@
           this.tween({ targets: va, x: bx, y: by, duration: 160, ease: 'Quad.easeOut' });
         }
       }
+      snd('muro');
       const t = this.add.text(to.x, to.y - 40, `-${r.dealt}`, { fontFamily: 'monospace', fontStyle: 'bold', fontSize: '14px',
         color: '#ff5040', stroke: '#1a0a08', strokeThickness: 4 }).setResolution(6).setOrigin(0.5).setDepth(9999);
       this.layer.add(t);
@@ -652,7 +720,6 @@
       const what = r.kind === 'muralla' ? 'la muralla' : 'la torre';
       const canLeave = !this.replaying && R.reachable(state.game, state.map, u).size > 0;
       this.selectUnit(canLeave ? u : null);
-      ui.say(`${unitName(u)} golpea ${what} de ${nameOf(r.owner)} y le quita ${r.dealt}.` + (r.destroyed ? ' ¡La derriba!' : ''));
     }
     // Derribar algo tuyo (con pregunta antes) y despedir tropas.
     askDemolish(t, d) {
@@ -661,9 +728,9 @@
     }
     doDemolish(t, what) {
       if (!this.order({ a: 'derribar', col: t.col, row: t.row, what })) return;
+      snd('muro');
       this.applyFog(); saveGame(); ui.refreshRes();
       this.showTile(t);
-      ui.say('Derribado.');
     }
     askDismiss(u) {
       ui.overlay(`¿Despedir ${R.UNITS[u.type].label.toLowerCase()}?`, 'Desaparece del mapa y deja libre su plaza en la ciudad. No recibes nada a cambio.', 'Sí, despedir', '#b0402f',
@@ -671,65 +738,61 @@
     }
     doDismiss(u) {
       const name = unitName(u);
-      if (R.isShip(u) && R.passengers(state.game, u).length) { ui.say('Primero baja a tierra a las tropas que lleva.'); return; }
+      if (R.isShip(u) && R.passengers(state.game, u).length) { ui.say('⚠️ Primero baja a tierra a las tropas que lleva.'); return; }
       if (!this.order({ a: 'despedir', u: u.id })) return;
       this.drawUnits(); this.applyFog(); saveGame();
       this.selectUnit(null);
-      ui.say(`${name} se va a casa.`);
     }
     doStruct(t, kind) {
       if (!this.order({ a: kind === 'muralla' ? 'muro' : 'torre', col: t.col, row: t.row })) return;
+      snd('construir');
       this.applyFog(); saveGame(); ui.refreshRes();
       this.showTile(t);
-      ui.say(kind === 'muralla' ? 'Muralla construida: el enemigo no puede pasar por aquí, y tus tropas encima defienden mejor.'
-        : `Torre construida: desde aquí ves a ${R.ECON.towerVision} casillas.`);
     }
     doRepair(t) {
       if (!this.order({ a: 'reparar', col: t.col, row: t.row })) return;
+      snd('construir');
       this.applyFog(); saveGame(); ui.refreshRes();
       this.showTile(t);
-      ui.say('Reparada: vuelve a tener toda la vida.');
     }
     doTrade(city, to, at) {
       if (!this.order({ a: 'cambiar', city: city.id, to })) return;
+      snd('oro');
       saveGame(); ui.refreshRes();
       if (this.replaying) return;
       this.showTile(at || M.tileAt(state.map, city.col, city.row));
       const n = R.ECON.tradeRate;
-      ui.say((to === 'oro' ? `Cambias ${n} de comida por 1 de oro.` : `Cambias ${n} de oro por 1 de comida.`) + ` Te quedan ${R.ECON.trades - city.trades} cambios en este mercado este turno.`);
     }
     doBuild(t, big) {
       const type = this.order(big ? { a: 'build', col: t.col, row: t.row, type: big } : { a: 'build', col: t.col, row: t.row });
       if (!type) return;
+      snd('construir');
       this.applyFog(); saveGame(); ui.refreshRes();
       this.showTile(t);
       const city = R.ownerOfTile(state.game, t.col, t.row), b = R.BUILDINGS[type];
       const can = !R.levelUpProblem(state.game, state.map, city);
-      ui.say(`${b.label} construido: ${R.givesText(R.buildingGives(state.game, state.map, t))} por turno.` + (can ? ` ${cityName(city)} ya puede subir de nivel.` : ''));
     }
     doFell(t) {
       if (!this.order({ a: 'talar', col: t.col, row: t.row })) return;
+      snd('construir');
       this.drawMap(); this.drawUnits(); this.applyFog(); saveGame(); ui.refreshRes();
       if (this.replaying) return;
       this.showTile(t);
-      ui.say('Bosque talado: ahora es llanura. Aquí puedes hacer un edificio grande.');
     }
     doRoad(t) {
       if (!this.order({ a: 'road', col: t.col, row: t.row })) return;
+      snd('construir');
       this.applyFog(); saveGame(); ui.refreshRes();
       this.showTile(t);
       const n = R.connectedCities(state.game, state.map, state.game.turn).length;
-      ui.say('Camino construido.' + (n ? ` Tienes ${n} ciudad${n > 1 ? 'es' : ''} unida${n > 1 ? 's' : ''} a la capital.` : ''));
     }
     doCity(city, what) {
       const g = state.game, map = state.map;
       const ok = this.order({ a: what, city: city.id });
       if (!ok) return;
+      snd(what === 'nivel' ? 'nivel' : 'construir');
       this.applyFog(); saveGame(); ui.refreshRes();
       this.showTile(M.tileAt(map, city.col, city.row));
-      ui.say(what === 'nivel' ? `¡${cityName(city)} sube a nivel ${city.level}! Ahora produce más.`
-        : what === 'ampliar' ? `${cityName(city)} amplía su territorio con ${ok} casillas nuevas.`
-        : `${cityName(city)} está fortificada: quien la defienda tendrá +${R.ECON.fortDefense} de defensa.`);
     }
     // Barcos con varios muelles libres: primero se elige en cuál sale (tocándolo en el mapa).
     askDock(city, type) {
@@ -744,20 +807,23 @@
       this.layer.sort('depth');
       this.pickDock = { city, type, docks };
       ui.setActions([{ label: 'Cancelar', onClick: () => { this.pickDock = null; this.clearHighlights(); this.showTile(M.tileAt(state.map, city.col, city.row)); } }]);
-      ui.say(`¿En qué muelle sale ${R.UNITS[type].label.toLowerCase()}? Toca uno de los marcados en azul.`);
+      ui.say('⚓ ¿En qué muelle? 👆');
     }
     doRecruit(city, type, dock) {
       this.pickDock = null;
       const u = this.order(dock ? { a: 'recruit', city: city.id, type, col: dock.col, row: dock.row } : { a: 'recruit', city: city.id, type });
       if (!u) return;
+      const legend = R.UNITS[type].skills.includes('legendaria');
+      snd(legend ? 'legendaria' : 'reclutar');
+      if (legend && (!this.replaying || !this.isHidden(u.col, u.row)))
       this.drawUnits(); this.applyFog(); saveGame(); ui.refreshRes();
       this.selectUnit(null);
-      ui.say(`${R.UNITS[type].label} reclutado en ${cityName(city)}. Podrá moverse en tu próximo turno.`);
     }
     // Monje: cura a las tropas de al lado.
     async doBless(u) {
       const healed = this.order({ a: 'sanar', u: u.id });
       if (!healed) return;
+      snd('curar');
       for (const h of healed) {
         const x = R.unitById(state.game, h.id), v = this.unitViews.get(h.id);
         if (!x || !v) continue;
@@ -769,26 +835,49 @@
       }
       this.refreshUnit(u); saveGame();
       this.selectUnit(null);
-      ui.say(`${unitName(u)} cura a ${healed.length} tropa${healed.length > 1 ? 's' : ''} de al lado.`);
       await this.wait(300);
     }
     doTech(id) {
       if (!this.order({ a: 'tech', id })) return false;
+      snd('tecnologia');
       saveGame(); ui.refreshRes();
       return true;
     }
     doHeal(u) {
       const n = this.order({ a: 'heal', u: u.id });
       if (!n) return;
+      snd('curar');
       this.refreshUnit(u); saveGame(); ui.refreshRes();
       this.selectUnit(null);
-      ui.say(`${unitName(u)} se cura ${n} de vida (ahora tiene ${u.hp}).`);
     }
     // Hace una orden (ver R.perform) y la apunta en las órdenes de este turno.
     order(o) {
       const r = R.perform(state.game, state.map, o);
       if (r && !this.replaying) { state.orders.push(o); if (window.PEOnline) window.PEOnline.onOrder(o); }
+      if (r) this.news();
+      if (r && state.tutorial && !this.replaying && window.PETutorial) window.PETutorial.event('order', o);
       return r;
+    }
+    // Sonido cuando cambia algo importante: una ciudad cambia de dueño o alguien queda eliminado.
+    // quiet: solo apuntar cómo está todo (al cargar una partida).
+    news(quiet) {
+      const g = state.game, owners = {}, alive = g.players.map(p => p.alive);
+      g.cities.forEach(c => { owners[c.id] = c.owner; });
+      if (!quiet && this.replaying && this.skip) return; // se ha saltado: suena al final
+      const before = this.seenOwners, aliveBefore = this.seenAlive;
+      this.seenOwners = owners; this.seenAlive = alive;
+      if (quiet || !before) return;
+      const v = viewer();
+      for (const c of g.cities) {
+        const from = before[c.id];
+        if (from === undefined || from === c.owner) continue;
+        const mine = v !== null ? c.owner === v : !isBot(c.owner), lost = v !== null ? from === v : !isBot(from) && isBot(c.owner);
+        if (!mine && !lost && this.isHidden(c.col, c.row)) continue;
+        snd(lost ? 'perdida' : 'conquista');
+      }
+      alive.forEach((a, i) => {
+        if (aliveBefore && aliveBefore[i] && !a) snd('perdida', 0.6);
+      });
     }
     // ¿Puede tocar cosas el que tiene el móvil? (en online, solo en tu turno)
     myTurn() { return !this.replaying && !this.botsRunning && (state.me === null ? !isBot(state.game.turn) : state.game.turn === state.me); }
@@ -822,9 +911,9 @@
         else if (o.a === 'recruit' && c) this.doRecruit(c, o.type, o.col !== undefined ? o : null);
         else if (o.a === 'heal' && u) this.doHeal(u);
         else if (o.a === 'sanar' && u) await this.doBless(u);
-        else if (o.a === 'tech') R.perform(state.game, state.map, o); // las tecnologías de los demás no se ven
+        else if (o.a === 'tech') this.order(o); // las tecnologías de los demás no se ven
         else if (c) this.doCity(c, o.a);
-        else if (o.a === 'end') R.perform(state.game, state.map, o);
+        else if (o.a === 'end') this.order(o);
         this.busy = true;
         if (at && !this.isHidden(at.col, at.row)) await this.wait(550 / (speed || 1));
       }
@@ -967,7 +1056,7 @@
         const pd = this.pickDock, d = tile && pd.docks.find(x => x.col === tile.col && x.row === tile.row);
         this.clearHighlights();
         if (d) return this.doRecruit(pd.city, pd.type, d);
-        this.pickDock = null; ui.say('No se ha reclutado nada.');
+        this.pickDock = null; ui.say('');
       }
       const touched = this.unitUnder(w) || (tile && R.unitAt(game, tile.col, tile.row));
       const sel = this.selected;
@@ -989,10 +1078,10 @@
 
   // --- Guardado en el propio móvil -----------------------------------------
   function saveGame() {
-    if (state.me !== null || (window.PEGame && window.PEGame.replaying)) return; // las online se guardan en el servidor
+    if (state.me !== null || state.tutorial || (window.PEGame && window.PEGame.replaying)) return; // las online se guardan en el servidor; el tutorial no se guarda
     const m = state.map;
     localSet(SAVE_KEY, JSON.stringify({ seed: m.seed, size: state.size, type: state.type, abundance: state.abundance, gen: state.gen,
-      armies: state.armies, players: state.game.players.map(p => p.faction), game: state.game }));
+      armies: state.armies, fog: state.fog, players: state.game.players.map(p => p.faction), game: state.game }));
   }
   function loadGame() {
     try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.game && s.game.roads && s.seed ? s : null; } catch (e) { return null; }
@@ -1001,40 +1090,44 @@
   // --- Botones y textos (HTML encima del mapa) ----------------------------
   const $ = (id) => document.getElementById(id);
   const ui = {
-    topHeight() { return $('topbar').offsetHeight; },
+    topHeight() { return 0; }, // arriba solo está el botón del menú, encima del mapa
     bottomHeight() { return $('bottombar').offsetHeight; },
-    overlayOpen() { return !$('ov-box').parentNode.hidden || !$('tech').hidden || !$('setup').hidden; },
+    overlayOpen() { return !$('ov-box').parentNode.hidden || !$('tech').hidden || !$('setup').hidden || !$('menu').hidden || !$('prefs').hidden; },
     onMap(map) {
       $('code').textContent = map.seed;
-      $('size').value = state.size;
-      $('type').value = state.type;
-      $('abundance').value = state.abundance;
-      $('armies').value = state.armies;
-      $('fog').classList.toggle('on', state.fog);
       ui.onTurn();
       if (state.me === null) try { history.replaceState(null, '', `?mapa=${map.seed}`); } catch (e) { /* nada */ }
     },
     onTurn() {
       const g = state.game, f = factionOf(g.turn);
       const chip = $('turn');
-      chip.textContent = `Ronda ${g.round} · ${label(g.turn)}` + (state.names ? ` (${state.names[g.turn]})` : '');
+      chip.textContent = `🔄${g.round} ${FACTION_NAMES[f]}` + (isBot(g.turn) ? ' 🤖' : '') + (state.names ? ` (${state.names[g.turn]})` : '');
       chip.style.background = FACTION_COLORS[f];
       chip.style.color = f === 1 ? '#2b1d3a' : '#fff';
       ui.refreshRes();
       ui.setActions([]);
       if (state.me !== null && g.turn !== state.me && g.winner === null)
-        ui.say(`Le toca a ${state.names[g.turn]} (${FACTION_NAMES[f]}). Puedes mirar el mapa mientras tanto.`);
-      else ui.say('Toca una tropa para moverla, o una ciudad para reclutar.');
+        ui.say(`⏳ ${state.names[g.turn]}`);
+      else ui.say('');
       $('end').disabled = (state.me !== null && g.turn !== state.me) || isBot(g.turn);
     },
     // Oro y comida del jugador que juega, y lo que cobra cada turno.
     refreshRes() {
       const g = state.game, who = state.me !== null ? state.me : isBot(g.turn) && state.viewer !== null && state.viewer !== undefined ? state.viewer : g.turn;
       const p = g.players[who], inc = R.playerIncome(g, state.map, who);
-      $('gold').textContent = `Oro ${p.gold} (+${inc.oro})`;
-      $('food').textContent = `Comida ${p.food} (+${inc.comida})`;
+      $('gold').innerHTML = `🪙 ${p.gold} <small>+${inc.oro}</small>`;
+      $('food').innerHTML = `🌾 ${p.food} <small>+${inc.comida}</small>`;
     },
-    say(text) { $('info').textContent = text; },
+    // Una línea corta (casi todo iconos). Lo largo queda detrás del botón ℹ️.
+    say(text, more) {
+      const el = $('info');
+      el.textContent = text || '';
+      if (!more) return;
+      const b = document.createElement('button');
+      b.className = 'more'; b.textContent = 'ℹ️';
+      b.onclick = () => ui.overlay('Detalles', more.replace(/ · /g, '\n'), 'Cerrar', '#4a3563', null, true);
+      el.appendChild(b);
+    },
     // Botones de acción: [{ label, onClick, disabled, main }]
     setActions(list) {
       const box = $('actions');
@@ -1043,10 +1136,12 @@
       box.hidden = !list.length;
       for (const a of list) {
         const b = document.createElement('button');
-        b.textContent = a.label;
+        if (a.img) { const im = document.createElement('img'); im.src = a.img; im.alt = ''; b.appendChild(im); }
+        b.appendChild(document.createTextNode(a.label));
+        if (a.title) b.title = a.title;
         b.disabled = !!a.disabled;
         if (a.main) b.className = 'main';
-        b.onclick = () => { if (!window.PEGame.busy) a.onClick(); };
+        b.onclick = () => { if (!window.PEGame.busy) { snd('toque'); a.onClick(); } };
         box.appendChild(b);
       }
     },
@@ -1072,8 +1167,8 @@
       if (crew.length) txt += ` · A bordo: ${crew.map(x => R.UNITS[x.type].label).join(', ')}`;
       const actions = [], sc = window.PEGame;
       // Desde el barco se elige a la tropa de a bordo (para bajarla a tierra o curarla).
-      if (u.owner === g.turn) crew.forEach(x => actions.push({ label: `${R.UNITS[x.type].label} a bordo${x.moved ? '' : ': bajar'}`, main: !x.moved, onClick: () => sc.selectUnit(x) }));
-      if (ship && u.owner === g.turn) actions.push({ label: `Volver al barco`, onClick: () => sc.selectUnit(ship) });
+      if (u.owner === g.turn) crew.forEach(x => actions.push({ img: unitPic(x.type, x.owner), label: x.moved ? '' : ' ⬇️', title: R.UNITS[x.type].label, main: !x.moved, onClick: () => sc.selectUnit(x) }));
+      if (ship && u.owner === g.turn) actions.push({ img: unitPic(ship.type, ship.owner), label: ' ↩', title: 'Volver al barco', onClick: () => sc.selectUnit(ship) });
       if (u.owner === g.turn) {
         const canMove = sc.moves && sc.moves.size, canHit = sc.targets && sc.targets.length;
         if (canMove && canHit) txt += '. Azul: moverse. Rojo: atacar.';
@@ -1082,7 +1177,7 @@
         else if (!R.canDoSomething(g, map, u)) txt += '. Ya ha hecho todo este turno.';
         if (u.type === 'colono') {
           const problem = R.foundProblem(g, map, u);
-          actions.push({ label: problem ? 'Fundar ciudad (aquí no se puede)' : 'Fundar ciudad aquí', main: !problem, onClick: () => sc.doFound(u) });
+          actions.push({ label: problem ? '🚩 ⚠️' : '🚩 Fundar', main: !problem, onClick: () => sc.doFound(u) });
           const where = sc.foundSpots ? ' Las banderitas marcan dónde sí puedes fundar.'
             : sc.moves && sc.moves.size ? ' Aléjate más: hace falta una casilla sin dueño, con 2 casillas libres hasta tus otras ciudades.' : '';
           let head;
@@ -1091,31 +1186,37 @@
           else head = `Aquí no se puede fundar: ${problem}${where}`;
           txt = `${head} · ${txt}`;
         }
-        actions.push({ label: 'Despedir', onClick: () => sc.askDismiss(u) });
+        actions.push({ label: '👋', title: 'Despedir', onClick: () => sc.askDismiss(u) });
         if (R.has(u, 'sanador')) {
           const problem = R.blessProblem(g, map, u);
-          actions.push({ label: 'Curar a los de al lado', main: !problem, disabled: !!problem, onClick: () => sc.doBless(u) });
+          actions.push({ label: '✨ ❤️', title: 'Curar a los de al lado', main: !problem, disabled: !!problem, onClick: () => sc.doBless(u) });
           if (problem && !u.acted) txt += ` · ${problem}`;
         }
         if (u.hp < s.hp) {
           const problem = R.healProblem(g, map, u);
-          actions.push({ label: `Curar +${R.healAmount(g, u)} (${R.ECON.healCost} comida)`, disabled: !!problem, onClick: () => sc.doHeal(u) });
+          actions.push({ label: `❤️+${R.healAmount(g, u)} 🌾${R.ECON.healCost}`, title: 'Curar', disabled: !!problem, onClick: () => sc.doHeal(u) });
           if (problem && !u.moved && !u.acted) txt += ` · ${problem}`;
         }
       }
       const c = R.cityAt(g, u.col, u.row);
       if (c) txt += ` · Está en ${cityName(c)}: toca otra vez para ver la ciudad.`;
       // Despedir va el último (es lo que menos se usa).
-      const di = actions.findIndex(a => a.label === 'Despedir');
+      const di = actions.findIndex(a => a.title === 'Despedir');
       if (di >= 0) actions.push(actions.splice(di, 1)[0]);
       ui.setActions(actions);
-      ui.say(txt);
+      let short = `${s.label} ❤️${u.hp}/${s.hp} ⚔️${s.atk} 🛡️${R.defenseOf(map, u, g)} 👣${s.move}` + (s.range > 1 ? ` 🎯${s.range}` : '');
+      if (u.charmed) short += ' 💫';
+      if (ship) short = `⛵ ${short}`;
+      if (crew.length) short += ` · ⛵${crew.length}`;
+      if (u.owner === g.turn && !R.canDoSomething(g, map, u)) short += ' ✅';
+      if (u.owner !== g.turn) short += ` · ${nameOf(u.owner)}`;
+      ui.say(short, txt);
     },
     onTile(t) {
       ui.setActions([]);
-      if (!t) { ui.say('Toca una tropa para moverla, o una ciudad para reclutar.'); return; }
-      if (t.black) { ui.say('Casilla sin explorar'); return; }
-      if (t.hidden) { ui.say(`${M.TERRAIN[t.terrain].label} · Ya la descubriste, pero ahora no la ves: puede haber tropas o edificios que no sabes.`); return; }
+      if (!t) { ui.say(''); return; }
+      if (t.black) { ui.say('🌫️'); return; }
+      if (t.hidden) { ui.say(`🌫️ ${M.TERRAIN[t.terrain].label}`, 'Ya la descubriste, pero ahora no la ves: puede haber tropas o edificios que no sabes.'); return; }
       const gm = state.game, map = state.map, city = R.cityAt(gm, t.col, t.row);
       if (city) { ui.onCity(city); return; }
       const g = R.GROUND[t.terrain];
@@ -1144,7 +1245,7 @@
       if (opt) {
         const bd = R.BUILDINGS[opt.type];
         const locked = bd.tech && !R.hasTech(gm, gm.turn, bd.tech);
-        actions.push({ label: `${bd.label} (${opt.cost} oro)` + (locked ? ' 🔒' : ''), main: !opt.problem, disabled: !!opt.problem, onClick: () => sc.doBuild(t) });
+        actions.push({ label: `${bd.label} 🪙${opt.cost}` + (locked ? ' 🔒' : ''), main: !opt.problem, disabled: !!opt.problem, onClick: () => sc.doBuild(t) });
         txt += Object.keys(bd.gives).length ? ` · ${bd.label}: ${R.givesText(bd.gives)} por turno` + (bd.extra ? ` (${bd.extra})` : '') : ` · ${bd.label}: ${bd.extra}`;
         if (opt.problem) txt += ` · ${opt.problem}`;
       } else if (bigs.length) {
@@ -1152,7 +1253,7 @@
         const shown = bigs.filter(x => R.hasTech(gm, gm.turn, R.BUILDINGS[x.type].tech));
         for (const x of shown) {
           const bd = R.BUILDINGS[x.type];
-          actions.push({ label: `${bd.label} (${x.cost} oro)`, main: !x.problem, disabled: !!x.problem, onClick: () => sc.doBuild(t, x.type) });
+          actions.push({ label: `${bd.label} 🪙${x.cost}`, main: !x.problem, disabled: !!x.problem, onClick: () => sc.doBuild(t, x.type) });
         }
         const first = shown.find(x => !x.problem) || shown[0];
         if (first) txt += ` · ${R.BUILDINGS[first.type].label}: ${R.BUILDINGS[first.type].extra}` + (first.problem ? ` · ${first.problem}` : '');
@@ -1166,37 +1267,43 @@
       if (b === 'mercado' && owner && owner.owner === gm.turn) {
         const E = R.ECON, n = E.tradeRate;
         for (const to of ['oro', 'comida'])
-          actions.push({ label: to === 'oro' ? `${n} comida → 1 oro` : `${n} oro → 1 comida`, disabled: !!R.tradeProblem(gm, map, owner, to), onClick: () => sc.doTrade(owner, to, t) });
+          actions.push({ label: to === 'oro' ? `🌾${n} → 🪙1` : `🪙${n} → 🌾1`, disabled: !!R.tradeProblem(gm, map, owner, to), onClick: () => sc.doTrade(owner, to, t) });
         txt += ` · Te quedan ${E.trades - (owner.trades || 0)} cambios este turno`;
       }
       if (st && st.owner === gm.turn && st.hp < st.max) {
         const problem = R.repairProblem(gm, map, t);
-        actions.push({ label: `Reparar (${R.ECON.repairCost} oro)`, main: !problem, disabled: !!problem, onClick: () => sc.doRepair(t) });
+        actions.push({ label: `🔧 🪙${R.ECON.repairCost}`, title: 'Reparar', main: !problem, disabled: !!problem, onClick: () => sc.doRepair(t) });
       }
       for (const d of R.demolishOptions(gm, map, t)) {
         const problem = R.demolishProblem(gm, map, t, d.what);
-        actions.push({ label: `Derribar ${d.label.toLowerCase()} (${R.ECON.demolishCost} oro)`, disabled: !!problem, onClick: () => sc.askDemolish(t, d) });
+        actions.push({ label: `💥 ${d.label} 🪙${R.ECON.demolishCost}`, title: 'Derribar', disabled: !!problem, onClick: () => sc.askDemolish(t, d) });
       }
       if (R.canOfferStruct(gm, map, t)) {
         const lock = R.hasTech(gm, gm.turn, 'murallas') ? '' : ' 🔒';
         for (const kind of ['muralla', 'torre']) {
           const problem = R.structProblem(gm, map, t, kind);
-          actions.push({ label: `${R.STRUCTS[kind].label} (${R.structCost(gm, gm.turn, kind)} oro)${lock}`, disabled: !!problem, onClick: () => sc.doStruct(t, kind) });
+          actions.push({ label: `${kind === 'muralla' ? '🧱' : '🗼'} 🪙${R.structCost(gm, gm.turn, kind)}${lock}`, title: R.STRUCTS[kind].label, disabled: !!problem, onClick: () => sc.doStruct(t, kind) });
           if (problem && kind === 'torre' && /una torre/.test(problem)) txt += ` · ${problem}`;
         }
       }
       if (R.canOfferFell(gm, map, t) && R.hasTech(gm, gm.turn, 'tala')) {
         const problem = R.fellProblem(gm, map, t);
-        actions.push({ label: `Talar bosque (${R.ECON.fellCost} oro)`, disabled: !!problem, onClick: () => sc.doFell(t) });
+        actions.push({ label: `🪓 🪙${R.ECON.fellCost}`, title: 'Talar bosque', disabled: !!problem, onClick: () => sc.doFell(t) });
         if (problem && !opt) txt += ` · Talar: ${problem}`;
       }
       if (R.canOfferRoad(gm, map, t)) {
         const problem = R.roadProblem(gm, map, t);
-        actions.push({ label: `${t.terrain === 'rio' ? 'Puente' : 'Camino'} (${R.roadCost(gm, gm.turn)} oro)` + (R.hasTech(gm, gm.turn, 'caza') ? '' : ' 🔒'), disabled: !!problem, onClick: () => window.PEGame.doRoad(t) });
+        actions.push({ label: `${t.terrain === 'rio' ? '🌉' : '🛤️'} 🪙${R.roadCost(gm, gm.turn)}` + (R.hasTech(gm, gm.turn, 'caza') ? '' : ' 🔒'), title: t.terrain === 'rio' ? 'Puente' : 'Camino', disabled: !!problem, onClick: () => window.PEGame.doRoad(t) });
         if (problem && !opt) txt += ` · ${problem}`;
       }
       ui.setActions(actions);
-      ui.say(txt);
+      let short = M.TERRAIN[t.terrain].label;
+      if (b) short += ` · ${R.BUILDINGS[b].label}` + (Object.keys(R.BUILDINGS[b].gives).length || R.BUILDINGS[b].big ? ` ${givesIcons(R.buildingGives(gm, map, t))}` : '');
+      else if (t.resource) short += ` · ${RES_ICON[t.resource] || ''} ${M.RESOURCE[t.resource].label}`;
+      if (gm.roads[R.key(t.col, t.row)]) short += t.terrain === 'rio' ? ' 🌉' : ' 🛤️';
+      if (st) short += ` · ${st.kind === 'muralla' ? '🧱' : '🗼'} ❤️${st.hp}/${st.max}`;
+      if (owner) short += ` · ${cityName(owner)}`;
+      ui.say(short, txt);
     },
     // Ciudad: nivel, lo que produce y botones para reclutar.
     onCity(c) {
@@ -1216,21 +1323,24 @@
         const lvlProblem = R.levelUpProblem(g, map, c);
         if (lvlProblem && lvl < E.maxLevel) txt += ` · ${lvlProblem}`;
         const upgrades = [];
-        if (lvl < E.maxLevel) upgrades.push({ label: `Subir a nivel ${lvl + 1} (${E.levelCost(lvl)} oro` + (R.levelFood(g, lvl) ? `, ${R.levelFood(g, lvl)} comida)` : ')'), main: !lvlProblem, disabled: !!lvlProblem, onClick: () => sc.doCity(c, 'nivel') });
-        if (!c.expanded) upgrades.push({ label: `Ampliar territorio (${E.expandCost} oro)` + (R.hasTech(g, c.owner, E.expandTech) ? '' : ' 🔒'), disabled: !!R.expandProblem(g, map, c), onClick: () => sc.doCity(c, 'ampliar') });
-        if (!c.fort) upgrades.push({ label: `Fortificar (${R.fortCost(g, c.owner)} oro)` + (R.hasTech(g, c.owner, 'fortificacion') ? '' : ' 🔒'), disabled: !!R.fortProblem(g, map, c), onClick: () => sc.doCity(c, 'fortificar') });
+        if (lvl < E.maxLevel) upgrades.push({ label: `⬆️⭐${lvl + 1} 🪙${E.levelCost(lvl)}` + (R.levelFood(g, lvl) ? ` 🌾${R.levelFood(g, lvl)}` : ''), title: 'Subir de nivel', main: !lvlProblem, disabled: !!lvlProblem, onClick: () => sc.doCity(c, 'nivel') });
+        if (!c.expanded) upgrades.push({ label: `🗺️+ 🪙${E.expandCost}` + (R.hasTech(g, c.owner, E.expandTech) ? '' : ' 🔒'), title: 'Ampliar territorio', disabled: !!R.expandProblem(g, map, c), onClick: () => sc.doCity(c, 'ampliar') });
+        if (!c.fort) upgrades.push({ label: `🛡️ 🪙${R.fortCost(g, c.owner)}` + (R.hasTech(g, c.owner, 'fortificacion') ? '' : ' 🔒'), title: 'Fortificar', disabled: !!R.fortProblem(g, map, c), onClick: () => sc.doCity(c, 'fortificar') });
         // Solo se enseñan las tropas que ya tienes (las demás salen al investigar).
         const list = R.RECRUITABLE.filter(type => (!R.UNITS[type].tech || R.hasTech(g, c.owner, R.UNITS[type].tech)) && !R.factionUnit(g, c.owner, type)).map(type => {
           const problem = R.recruitProblem(g, map, c, type);
-          return { label: `${R.UNITS[type].label} (${R.unitCost(g, c.owner, type)} comida)`, disabled: !!problem, onClick: () => (R.UNITS[type].sea ? sc.askDock(c, type) : sc.doRecruit(c, type)), problem };
+          return { img: unitPic(type, c.owner), label: ` 🌾${R.unitCost(g, c.owner, type)}`, title: R.UNITS[type].label, disabled: !!problem, onClick: () => (R.UNITS[type].sea ? sc.askDock(c, type) : sc.doRecruit(c, type)), problem };
         });
         const blocked = list.find(x => x.problem && !/comida|Solo se recluta|muelle/.test(x.problem)) || list.find(x => x.problem && /Solo se recluta/.test(x.problem));
         const dockless = list.find(x => x.problem && /muelle/.test(x.problem));
         if (dockless && !blocked) txt += ` · Barcos: ${dockless.problem}`;
         if (blocked) txt += ` · Reclutar: ${blocked.problem}`;
-        ui.setActions(upgrades.concat(list));
+        ui.setActions(list.concat(upgrades)); // primero las tropas (lo que más se usa)
       }
-      ui.say(txt);
+      let short = `🏰 ${cityName(c)} ⭐${lvl} 🪙+${inc.oro} 🌾+${inc.comida} 👥${units}/${cap}` + (c.fort ? ' 🛡️' : '');
+      if (occupier && occupier.owner !== c.owner) short += ' ⚠️';
+      if (c.owner !== g.turn) short += ` · ${nameOf(c.owner)}`;
+      ui.say(short, txt);
     },
     // --- Árbol de tecnologías ---------------------------------------------
     // Ves solo las tuyas. En tu turno puedes investigar; si no, solo mirar.
@@ -1322,8 +1432,6 @@
           if (window.PEGame.busy || !window.PEGame.doTech(id)) return;
           ui.showTechs(id);
           $('tech-detail').insertAdjacentHTML('afterbegin', `<div>¡Investigada ${esc(R.TECHS[id].label)}!</div>`);
-          const x = R.techDetails(id, factionOf(who)), what = x.units.map(u => u.split(':')[0]).concat(x.buildings.map(b => b.split(':')[0]));
-          ui.say(`Has investigado ${R.TECHS[id].label}.` + (what.length ? ` Ya puedes: ${what.join(', ').toLowerCase()}.` : '') + (x.text ? ` ${x.text}.` : ''));
         };
       };
       box.querySelectorAll('.tc').forEach(el => { el.onclick = () => ui.showTechs(el.getAttribute('data-id')); });
@@ -1336,25 +1444,25 @@
     showHandover(first) {
       const g = state.game, f = factionOf(g.turn);
       ui.onTurn();
-      const news = (g.events || []).map(e => {
-        if (e.kind === 'conquista') return `¡Has conquistado ${cityName(R.cityById(g, e.city))}!`;
-        if (e.kind === 'eliminado') return `${nameOf(e.player)} ha perdido su última ciudad y queda eliminado.`;
-        if (e.kind === 'cobro') return `Cobras ${e.oro} de oro y ${e.comida} de comida.`;
-        if (e.kind === 'templo') return `Los templos curan a ${e.n} tropa${e.n > 1 ? 's' : ''}.`;
-        return '';
-      }).filter(Boolean).join(' ');
-      // Aviso si hay enemigos dentro de una de tus ciudades.
-      const danger = g.cities.filter(c => {
-        const u = c.owner === g.turn && R.unitAt(g, c.col, c.row);
-        return u && u.owner !== g.turn;
-      }).map(cityName);
-      const warn = danger.length ? ` ¡Cuidado: hay enemigos dentro de ${danger.join(' y ')}! Échalos o la perderás.` : '';
+      snd('turno');
       const perk = g.factions && g.round === 1 ? ` ${factionText(f)}` : '';
       const alone = humans().length === 1; // una sola persona contra la máquina: no hay que pasar el móvil
+      const items = first ? [] : ui.turnNews(g, g.turn);
       ui.overlay(alone ? `Tu turno: ${FACTION_NAMES[f]}` : `Turno de ${FACTION_NAMES[f]}`,
         (first ? `Nueva partida: ${g.players.map((p, i) => label(i)).join(' contra ')}. Cada uno empieza con su capital. Gana quien conquiste todas las ciudades enemigas. Empieza ${FACTION_NAMES[f]}.${perk}`
-              : `Ronda ${g.round}. ${alone ? '' : `Pasa el móvil a ${FACTION_NAMES[f]}. `}${news}${warn}`) + (first ? '' : perk),
-        'Empezar mi turno', FACTION_COLORS[f], () => window.PEGame.focusPlayer(), alone); // solo, no hace falta tapar el mapa
+              : `Ronda ${g.round}.${alone ? '' : ` Pasa el móvil a ${FACTION_NAMES[f]}.`}${perk}`),
+        'Empezar mi turno', FACTION_COLORS[f], () => window.PEGame.focusPlayer(), alone, { list: items }); // solo, no hace falta tapar el mapa
+    },
+    // Poco texto al empezar el turno: lo que cobras y si hay enemigos dentro de tus ciudades. [[icono, texto], ...]
+    turnNews(g, who) {
+      const out = [];
+      for (const e of g.events || []) {
+        if (e.kind === 'conquista' && e.to === who) out.push(['🏰', cityName(R.cityById(g, e.city))]);
+        if (e.kind === 'cobro') out.push(['💰', `+${e.oro}   🌾 +${e.comida}`]);
+      }
+      const inside = g.cities.filter(c => { const u = c.owner === who && R.unitAt(g, c.col, c.row); return u && u.owner !== who; }).map(cityName);
+      if (inside.length) out.push(['⚠️', `¡Enemigos en ${inside.join(', ')}!`]);
+      return out;
     },
     // Partida nueva que empieza un bot: se avisa antes de que juegue.
     showStart(onClose) {
@@ -1364,12 +1472,16 @@
     },
     // Las personas ya no tienen ciudades, pero quedan varios bots.
     showLost() {
+      snd('derrota');
       ui.overlay('Has perdido', 'La máquina ha conquistado todas tus ciudades. ¡Otra vez será!', 'Nueva partida', '#8a7a9a', () => newGame());
     },
     showWinner() {
       const g = state.game;
       const online = state.me !== null, again = online ? () => window.PEOnline.showList() : () => newGame();
       const label = online ? 'Volver a mis partidas' : 'Nueva partida';
+      if (state.tutorial) { window.PETutorial.event('win'); return; }
+      const v = viewer();
+      snd(g.winner >= 0 && (v === null ? !isBot(g.winner) : g.winner === v) ? 'victoria' : 'derrota');
       if (g.winner < 0) { ui.overlay('Empate', 'No queda ninguna ciudad en pie.', label, '#8a7a9a', again); return; }
       const f = factionOf(g.winner);
       ui.overlay(`¡Gana ${online ? FACTION_NAMES[f] : label(g.winner)}${online ? ` (${state.names[g.winner]})` : ''}!`, `Ha conquistado todas las ciudades enemigas en ${g.round} rondas.`,
@@ -1381,6 +1493,18 @@
       $('ov-title').textContent = title;
       $('ov-title').style.color = color;
       $('ov-text').textContent = text;
+      const list = $('ov-list');
+      list.innerHTML = '';
+      list.hidden = !(opts.list && opts.list.length);
+      for (const [icon, t] of opts.list || []) {
+        const li = document.createElement('li');
+        const i = document.createElement('span'); i.className = 'ic'; i.textContent = icon;
+        li.appendChild(i); li.appendChild(document.createTextNode(t)); list.appendChild(li);
+      }
+      const extra = $('ov-extra');
+      extra.hidden = !opts.extra;
+      extra.textContent = opts.extra || '';
+      extra.onclick = () => { o.hidden = true; if (opts.onExtra) opts.onExtra(); };
       $('ov-btn').textContent = button;
       $('ov-btn').style.background = color;
       input.hidden = opts.input === undefined;
@@ -1392,6 +1516,35 @@
       $('ov-btn').onclick = () => { o.hidden = true; if (onClose) onClose(input.value); };
       cancel.onclick = () => { o.hidden = true; if (opts.onCancel) opts.onCancel(); };
       if (!input.hidden) input.focus();
+    },
+    // Menú de inicio: sale al abrir el juego y con el botón ☰.
+    showMenu() {
+      const sc = window.PEGame, flags = $('menu-flags');
+      if (sc && sc.textures && !flags.children.length)
+        flags.innerHTML = FACTION_NAMES.map((n, f) => (sc.textures.exists(`flag_${f}`) ? `<img src="${sc.textures.get(`flag_${f}`).getSourceImage().toDataURL()}" alt="${n}">` : '')).join('');
+      $('menu-continue').textContent = state.me !== null || inProgress() ? '▶️ Continuar' : '▶️ Jugar';
+      $('code').textContent = `🗺️ ${state.map ? state.map.seed : ''}`;
+      $('menu').hidden = false;
+    },
+    hideMenu() { $('menu').hidden = true; },
+    // Ajustes: sonido, música, vibración y avisos.
+    showPrefs() {
+      const S = window.PESound || {}, box = $('prefs');
+      const rows = [
+        ['sfx', '🔊 Efectos de sonido', S.sfx, v => S.setSfx && S.setSfx(v)],
+        ['music', '🎵 Música', S.musicOn, v => S.setMusic && S.setMusic(v)],
+      ];
+      rows.push(['warn', '⏭️ Avisar antes de pasar turno si te queda algo por hacer', localGet('pe.warnEnd', '1') === '1', v => localSet('pe.warnEnd', v ? '1' : '0')]);
+      const draw = () => {
+        box.innerHTML = '<div id="prefs-box"><h2>Ajustes</h2>' + rows.map(([k, t, on]) => `<button class="pref${on ? ' on' : ''}" data-k="${k}"><span>${t}</span><b>${on ? 'Sí' : 'No'}</b></button>`).join('')
+          + '<div class="row"><button id="prefs-ok" class="main">Cerrar</button></div></div>';
+        box.querySelectorAll('button.pref').forEach(b => { b.onclick = () => {
+          const r = rows.find(x => x[0] === b.dataset.k);
+          r[2] = !r[2]; r[3](r[2]); draw();
+        }; });
+        $('prefs-ok').onclick = () => { box.hidden = true; };
+      };
+      draw(); box.hidden = false;
     },
     // --- Facciones ---------------------------------------------------------
     // Ficha de una facción: escudo, terreno favorito, ventaja y tropa propia.
@@ -1413,6 +1566,15 @@
       const box = $('setup'), max = 6;
       let picks = PLAYERS.slice(0, max), bots = picks.map((f, i) => BOTS[i] || '');
       const WHO = [['', 'Persona'], ['facil', 'Máquina fácil'], ['normal', 'Máquina normal'], ['dificil', 'Máquina difícil']];
+      // El mapa: antes eran los menús de arriba.
+      const opt = { size: state.size, type: state.type, abundance: state.abundance, armies: state.armies, fog: state.fog ? '1' : '0' };
+      const MENUS = [
+        ['size', 'Tamaño', Object.entries(M.SIZES).map(([k, v]) => [k, `${v.label} (${2 * v.radius + 1})`])],
+        ['type', 'Tipo de mapa', Object.entries(M.MAP_TYPES).map(([k, v]) => [k, v.label])],
+        ['abundance', 'Recursos', Object.entries(M.ABUNDANCE).map(([k, v]) => [k, v.label])],
+        ['armies', 'Al empezar', [['prueba', 'Prueba: todo cerca'], ['real', 'Real: colono y miliciano']]],
+        ['fog', 'Niebla', [['0', 'No: se ve todo'], ['1', 'Sí: solo lo que ven tus tropas']]],
+      ];
       const draw = () => {
         let h = '<div id="setup-box"><h2>Partida nueva</h2><p>¿Cuántos jugadores? Cada uno puede ser una persona o la máquina.</p><div class="row">';
         for (let n = 2; n <= max; n++) h += `<button data-n="${n}" class="${n === picks.length ? 'main' : ''}">${n}</button>`;
@@ -1421,9 +1583,11 @@
           h += `<div class="pick"><label>Jugador ${i + 1}<select data-i="${i}">` + FACTION_NAMES.map((n, k) => `<option value="${k}"${k === f ? ' selected' : ''}${picks.includes(k) && k !== f ? ' disabled' : ''}>${n}</option>`).join('') + '</select></label>'
             + `<label>Lo lleva<select data-b="${i}">` + WHO.map(([v, n]) => `<option value="${v}"${v === (bots[i] || '') ? ' selected' : ''}>${n}</option>`).join('') + '</select></label></div>';
         });
-        const big = picks.length >= 5 && !['grande', 'enorme'].includes(state.size), mid = picks.length >= 3 && ['mini', 'pequeno'].includes(state.size);
+        const big = picks.length >= 5 && !['grande', 'enorme'].includes(opt.size), mid = picks.length >= 3 && ['mini', 'pequeno'].includes(opt.size);
         if (bots.every(Boolean)) h += '<p class="small">Tiene que jugar al menos una persona.</p>';
-        if (big || mid) h += `<p class="small">Para ${picks.length} jugadores va mejor un mapa ${big ? 'Grande' : 'Mediano'} o más (arriba, en el menú del tamaño).</p>`;
+        h += '<h3>El mapa</h3><div class="maps">' + MENUS.map(([k, t, list]) => `<label>${t}<select data-m="${k}">`
+          + list.map(([v, n]) => `<option value="${v}"${v === opt[k] ? ' selected' : ''}>${n}</option>`).join('') + '</select></label>').join('') + '</div>';
+        if (big || mid) h += `<p class="small">Para ${picks.length} jugadores va mejor un mapa ${big ? 'Grande' : 'Mediano'} o más.</p>`;
         h += '<div class="row"><button id="setup-cancel">Cancelar</button><button id="setup-go" class="main">Empezar</button></div>';
         h += '<h3>Las facciones</h3>' + picks.map(f => ui.factionCard(f)).join('');
         const others = FACTION_NAMES.map((n, k) => k).filter(k => !picks.includes(k));
@@ -1439,6 +1603,7 @@
         }; });
         box.querySelectorAll('select[data-i]').forEach(sel => { sel.onchange = () => { picks[Number(sel.dataset.i)] = Number(sel.value); draw(); }; });
         box.querySelectorAll('select[data-b]').forEach(sel => { sel.onchange = () => { bots[Number(sel.dataset.b)] = sel.value; draw(); }; });
+        box.querySelectorAll('select[data-m]').forEach(sel => { sel.onchange = () => { opt[sel.dataset.m] = sel.value; draw(); }; });
         $('setup-cancel').onclick = () => { box.hidden = true; ui.onMap(state.map); };
         $('setup-go').disabled = bots.every(Boolean);
         $('setup-go').onclick = () => {
@@ -1448,6 +1613,8 @@
           localSet('pe.players', PLAYERS.join(','));
           BOTS = bots.slice();
           localSet('pe.bots', BOTS.join(','));
+          for (const k of ['size', 'type', 'abundance', 'armies']) { state[k] = opt[k]; localSet('pe.' + k, opt[k]); }
+          state.fog = opt.fog === '1'; localSet('pe.fog', opt.fog);
           onStart();
         };
       };
@@ -1476,25 +1643,13 @@
     const go = () => ui.showSetup(() => window.PEGame.startGame({ seed }));
     if (ask) ui.confirmNew(go, () => ui.onMap(state.map)); else go();
   }
-  // Cambiar un menú empieza otra partida: si hay una a medias, se pregunta antes.
-  function onMenu(field, keepSeed) {
-    return (e) => {
-      const old = state[field], value = e.target.value;
-      ui.confirmNew(() => {
-        state[field] = value;
-        localSet('pe.' + field, value);
-        window.PEGame.startGame(keepSeed ? { seed: state.map.seed } : {});
-      }, () => { state[field] = old; ui.onMap(state.map); });
-    };
-  }
-
   function wireUi() {
     $('new').onclick = () => newGame(undefined, true);
-    $('size').onchange = onMenu('size', false);
-    $('type').onchange = onMenu('type', false);
-    $('abundance').onchange = onMenu('abundance', true);
-    $('armies').onchange = onMenu('armies', true);
-    $('fog').onclick = () => { state.fog = !state.fog; $('fog').classList.toggle('on', state.fog); window.PEGame.selectUnit(null); window.PEGame.applyFog(); };
+    $('prefs-btn').onclick = () => ui.showPrefs();
+    $('menu-btn').onclick = () => ui.showMenu();
+    $('tuto-btn').onclick = () => { if (window.PETutorial) window.PETutorial.start(); };
+    // Los botones del menú que llevan a otra pantalla cierran el menú.
+    ['menu-continue', 'new', 'net-btn', 'tuto-btn', 'code'].forEach(id => $(id).addEventListener('click', () => ui.hideMenu()));
     $('end').onclick = () => window.PEGame.endTurn();
     $('bot-skip').onclick = () => { if (window.PEGame) window.PEGame.skip = true; };
     // Tocar el nombre del turno recuerda la ventaja de cada facción de la partida.
@@ -1510,11 +1665,6 @@
         (c) => { if (c && c.trim()) window.PEGame.startGame({ seed: c.trim().toUpperCase().slice(0, 12) }); },
         true, { input: state.map.seed, cancel: 'Cancelar' });
     };
-    for (const [k, v] of Object.entries(M.SIZES)) $('size').add(new Option(`${v.label} (${2 * v.radius + 1})`, k));
-    for (const [k, v] of Object.entries(M.MAP_TYPES)) $('type').add(new Option(v.label, k));
-    for (const [k, v] of Object.entries(M.ABUNDANCE)) $('abundance').add(new Option(v.label, k));
-    $('armies').add(new Option('Prueba: todo cerca', 'prueba'));
-    $('armies').add(new Option('Real: colono y miliciano', 'real'));
   }
 
   window.PEUI = ui;

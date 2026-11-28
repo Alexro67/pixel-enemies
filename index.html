@@ -15,9 +15,7 @@
     -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none;}
   #game{position:fixed;inset:0;touch-action:none;}
   #game canvas{image-rendering:pixelated;image-rendering:crisp-edges;}
-  #topbar{position:fixed;left:0;right:0;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:6px;align-items:center;
-    padding:calc(6px + env(safe-area-inset-top)) 8px 6px;background:rgba(43,29,58,.92);border-bottom:3px solid #120c18;}
-  #topbar h1{font-size:15px;margin:0 6px 0 0;letter-spacing:1px;text-shadow:2px 2px 0 #000;white-space:nowrap;}
+  #menu-btn{position:fixed;z-index:3;left:8px;top:calc(8px + env(safe-area-inset-top));font-size:20px;padding:4px 10px;line-height:1.1;}
   button,select{font:inherit;font-size:13px;color:#f4e9c9;background:#4a3563;border:2px solid #120c18;
     border-radius:0;padding:5px 7px;box-shadow:inset -2px -2px 0 #2e2140,inset 2px 2px 0 #6a5090;}
   button:active{box-shadow:inset 2px 2px 0 #2e2140;}
@@ -43,20 +41,23 @@
     color:#f4e9c9;background:#1a1224;border:2px solid #120c18;box-shadow:inset 2px 2px 0 #000;}
   #ov-btn{font-size:16px;padding:10px 16px;color:#fff;text-shadow:1px 1px 0 #000;
     box-shadow:inset -3px -3px 0 rgba(0,0,0,.35),inset 3px 3px 0 rgba(255,255,255,.3);}
-  @media (max-width:560px){#topbar h1{display:none;} button,select{font-size:12px;padding:4px 5px;}}
+  @media (max-width:560px){button,select{font-size:12px;padding:4px 5px;}}
   #code{white-space:nowrap;}
   .res{padding:3px 6px;border:2px solid #120c18;font-weight:bold;white-space:nowrap;}
   #gold{background:#6b5314;color:#ffe48a;}
   #food{background:#4d3a1c;color:#ffc89a;}
   #actions{flex-basis:100%;order:4;display:flex;flex-wrap:wrap;gap:6px;}
   #actions[hidden]{display:none;}
-  #actions button{font-size:13px;padding:7px 9px;}
+  #actions button{font-size:15px;padding:6px 9px;display:inline-flex;align-items:center;gap:2px;min-height:40px;}
+  #actions button img{height:30px;width:auto;image-rendering:pixelated;margin:-4px 0;}
+  #info button.more{font-size:13px;padding:1px 5px;margin-left:6px;vertical-align:middle;}
+  #info:empty{display:none;}
+  #ov-text{white-space:pre-line;}
   #actions button.main{background:#2f7a3a;box-shadow:inset -2px -2px 0 #1d4f25,inset 2px 2px 0 #4fa85c;font-weight:bold;}
   #actions button:disabled{opacity:.45;}
   /* Partidas online */
   #net-btn{background:#2f5a8a;box-shadow:inset -2px -2px 0 #1d3a5a,inset 2px 2px 0 #4f7ab0;}
-  body.online-game #new,body.online-game #size,body.online-game #type,body.online-game #abundance,
-  body.online-game #armies,body.online-game #fog,body.online-game #code{display:none;}
+  body.online-game #new,body.online-game #tuto-btn,body.online-game #code{display:none;}
   #end:disabled{opacity:.45;}
   #net{position:fixed;inset:0;z-index:20;overflow-y:auto;background:#1a1224;padding:calc(16px + env(safe-area-inset-top)) 16px 24px;}
   #net[hidden]{display:none;}
@@ -81,9 +82,9 @@
   #net .dot{display:inline-block;width:12px;height:12px;border:2px solid #120c18;margin-right:6px;vertical-align:middle;flex:none;}
   #net button.game{display:flex;align-items:center;gap:6px;width:100%;text-align:left;margin:0 0 6px;padding:8px;font-size:14px;}
   #net .yours{color:#7dff8a;}
-  #net-skip{position:fixed;z-index:9;right:10px;top:calc(56px + env(safe-area-inset-top));font-size:14px;padding:8px 10px;}
+  #net-skip{position:fixed;z-index:9;right:10px;top:calc(8px + env(safe-area-inset-top));font-size:14px;padding:8px 10px;}
   #net-skip[hidden]{display:none;}
-  #bot-skip{position:fixed;z-index:9;right:10px;top:calc(56px + env(safe-area-inset-top));font-size:14px;padding:8px 10px;}
+  #bot-skip{position:fixed;z-index:9;right:10px;top:calc(8px + env(safe-area-inset-top));font-size:14px;padding:8px 10px;}
   #bot-skip[hidden]{display:none;}
   #setup .pick{display:flex;gap:8px;}
   #setup .pick label{flex:1;min-width:0;}
@@ -92,6 +93,47 @@
     background:#120c18;border:2px solid #f4e9c9;padding:8px 12px;font-size:13px;max-width:85vw;text-align:center;}
   #net-toast[hidden]{display:none;}
   #turn{cursor:pointer;}
+  #techs,#end{font-size:18px;padding:3px 10px;line-height:1.2;}
+  .res{font-size:14px;}
+  .res small{font-size:11px;opacity:.85;font-weight:normal;}
+  /* Menú de inicio */
+  #menu{position:fixed;inset:0;z-index:25;overflow-y:auto;display:flex;align-items:center;justify-content:center;padding:calc(16px + env(safe-area-inset-top)) 16px 24px;
+    background:radial-gradient(ellipse at 50% 30%,#3a2a5a 0%,#1a1224 75%);}
+  #menu[hidden]{display:none;}
+  #menu-box{width:100%;max-width:300px;display:flex;flex-direction:column;gap:10px;align-items:stretch;}
+  #logo{display:flex;flex-direction:column;align-items:center;margin:0 0 6px;line-height:1;font-weight:bold;letter-spacing:4px;}
+  #logo span:first-child{font-size:44px;color:#ffe48a;text-shadow:3px 3px 0 #8a5a1e,6px 6px 0 #120c18;}
+  #logo span:last-child{font-size:30px;color:#f4e9c9;text-shadow:3px 3px 0 #b0402f,5px 5px 0 #120c18;margin-top:6px;}
+  #menu-flags{display:flex;justify-content:center;gap:6px;margin:0 0 8px;min-height:30px;}
+  #menu-flags img{width:20px;height:30px;image-rendering:pixelated;}
+  #menu button.big{font-size:19px;padding:12px 14px;text-align:left;}
+  #menu button.main{background:#2f7a3a;box-shadow:inset -3px -3px 0 #1d4f25,inset 3px 3px 0 #4fa85c;font-weight:bold;}
+  #menu #code{align-self:center;font-size:12px;opacity:.8;margin-top:4px;}
+  #net-btn{background:#4a3563;box-shadow:inset -2px -2px 0 #2e2140,inset 2px 2px 0 #6a5090;}
+  /* Tutorial */
+  #tuto{position:fixed;z-index:9;left:60px;right:8px;top:calc(8px + env(safe-area-inset-top));display:flex;align-items:center;gap:8px;
+    background:#fff6c8;color:#2b1d3a;border:3px solid #120c18;box-shadow:3px 3px 0 #120c18;padding:7px 8px;font-size:15px;font-weight:bold;line-height:1.3;}
+  #tuto[hidden]{display:none;}
+  #tuto-text{flex:1;}
+  #tuto-step{font-size:11px;background:#2b1d3a;color:#ffe48a;padding:2px 5px;}
+  #tuto-exit{font-size:12px;padding:2px 6px;}
+  .tuto-glow{animation:glow .8s ease-in-out infinite alternate;}
+  @keyframes glow{from{outline:3px solid rgba(255,225,74,.2);outline-offset:0;}to{outline:3px solid #ffe14a;outline-offset:3px;}}
+  /* Ajustes */
+  #prefs{position:fixed;inset:0;z-index:26;display:flex;align-items:center;justify-content:center;background:rgba(26,18,36,.92);padding:20px;}
+  #prefs[hidden]{display:none;}
+  #prefs-box{max-width:340px;width:100%;background:#2b1d3a;border:3px solid #120c18;box-shadow:inset -3px -3px 0 #1d1428,inset 3px 3px 0 #4a3563;padding:18px 16px;}
+  #prefs h2{font-size:22px;margin:0 0 12px;text-align:center;text-shadow:2px 2px 0 #000;}
+  #prefs button.pref{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;margin:0 0 8px;font-size:15px;padding:10px;text-align:left;}
+  #prefs .row{display:flex;gap:8px;justify-content:center;margin-top:10px;}
+  #prefs .row button{font-size:15px;padding:9px 14px;}
+  #prefs button.main{background:#2f7a3a;box-shadow:inset -2px -2px 0 #1d4f25,inset 2px 2px 0 #4fa85c;font-weight:bold;}
+  #ov-list{list-style:none;padding:0;margin:-6px 0 16px;font-size:16px;display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;}
+  #ov-list li{white-space:nowrap;}
+  #ov-list .ic{margin-right:4px;}
+  #ov-extra{display:block;margin:12px auto 0;font-size:12px;opacity:.85;background:none;box-shadow:none;border:none;text-decoration:underline;}
+  #ov-extra[hidden]{display:none;}
+  #setup .maps{display:grid;grid-template-columns:1fr 1fr;gap:0 8px;}
   /* Partida nueva y facciones */
   #setup{position:fixed;inset:0;z-index:18;overflow-y:auto;background:#1a1224;padding:calc(16px + env(safe-area-inset-top)) 16px 24px;}
   #setup[hidden]{display:none;}
@@ -159,28 +201,32 @@
 </head>
 <body>
 <div id="game"></div>
-<div id="topbar">
-  <h1>Pixel Enemies</h1>
-  <button id="new">Nueva partida</button>
-  <select id="size" aria-label="Tamaño"></select>
-  <select id="type" aria-label="Tipo de mapa"></select>
-  <select id="abundance" aria-label="Recursos"></select>
-  <select id="armies" aria-label="Dónde empiezan los ejércitos"></select>
-  <button id="fog">Niebla</button>
-  <button id="net-btn">Online</button>
+<button id="menu-btn" aria-label="Menú">☰</button>
+<div id="menu" hidden>
+  <div id="menu-box">
+    <div id="logo"><span>PIXEL</span><span>ENEMIES</span></div>
+    <div id="menu-flags"></div>
+    <button id="menu-continue" class="big main">▶️ Continuar</button>
+    <button id="new" class="big">⚔️ Partida nueva</button>
+    <button id="net-btn" class="big">🌐 Online</button>
+    <button id="tuto-btn" class="big">🎓 Tutorial</button>
+    <button id="prefs-btn" class="big">⚙️ Ajustes</button>
+    <button id="code" title="Código del mapa">🗺️ ------</button>
+  </div>
 </div>
+<div id="prefs" hidden></div>
+<div id="tuto" hidden><span id="tuto-step"></span><span id="tuto-text"></span><button id="tuto-exit" aria-label="Salir del tutorial">✖</button></div>
 <button id="net-skip" hidden>Saltar repetición ▶▶</button>
 <button id="bot-skip" hidden>Saltar turno de la máquina ▶▶</button>
 <div id="net" hidden></div>
 <div id="net-toast" hidden></div>
 <div id="bottombar">
   <span id="turn">Ronda 1</span>
-  <span id="gold" class="res">Oro 0</span>
-  <span id="food" class="res">Comida 0</span>
-  <button id="techs">Tecnologías</button>
+  <span id="gold" class="res">🪙 0</span>
+  <span id="food" class="res">🌾 0</span>
+  <button id="techs" aria-label="Tecnologías">🔬</button>
   <span id="spacer"></span>
-  <button id="code" title="Código del mapa">------</button>
-  <button id="end">Pasar turno</button>
+  <button id="end" aria-label="Pasar turno">⏭️</button>
   <span id="info"></span>
   <div id="actions" hidden></div>
 </div>
@@ -190,10 +236,13 @@
   <div id="ov-box">
     <h2 id="ov-title"></h2>
     <p id="ov-text"></p>
+    <ul id="ov-list" hidden></ul>
     <input id="ov-input" maxlength="12" autocomplete="off" hidden>
     <div id="ov-buttons"><button id="ov-cancel" hidden></button><button id="ov-btn"></button></div>
+    <button id="ov-extra" hidden></button>
   </div>
 </div>
+<script src="src/sound.js"></script>
 <script src="lib/phaser.min.js"></script>
 <script src="src/map.js"></script>
 <script src="src/tiles.js"></script>
@@ -201,6 +250,7 @@
 <script src="src/rules.js"></script>
 <script src="src/bot.js"></script>
 <script src="src/game.js"></script>
+<script src="src/tutorial.js"></script>
 <script src="src/online-config.js"></script>
 <script src="src/online.js"></script>
 <script>
