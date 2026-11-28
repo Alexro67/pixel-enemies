@@ -17,8 +17,8 @@
     size: localGet('pe.size', 'pequeno'),
     type: localGet('pe.type', 'costas'),
     abundance: localGet('pe.abundance', 'normal'),
-    armies: ({ cerca: 'prueba', lejos: 'real' })[localGet('pe.armies', 'prueba')] || localGet('pe.armies', 'prueba'),
-    fog: localGet('pe.fog', '0') === '1',
+    armies: 'real', // (el modo Prueba se quitó: Alex. Solo lo usa el tutorial por dentro)
+    fog: localGet('pe.fog2', '1') === '1', // niebla puesta por defecto (clave nueva para no heredar el 'no' de antes)
     map: null,
     game: null,
     me: null,      // en partidas online: qué jugador eres tú (null = todos en el mismo móvil)
@@ -363,9 +363,9 @@
         const ckey = `city_${f}_${citySize(lvl)}_${c.capital ? 1 : 0}_${c.fort ? 1 : 0}`;
         if (!this.textures.exists(ckey)) this.addTex(ckey, T.makeCityCanvas(FACTION_COLORS[f], citySize(lvl), c.capital, c.fort, R.FACTIONS[f].emblem));
         const img = this.add.image(o.x, o.y, ckey).setOrigin(0, 0).setDepth(c.row + 0.6);
-        const label = this.add.text(o.x + T.W / 2, o.y + T.TOP + T.H + 2, `${cityName(c)} · Nv ${lvl} · ⚔${R.cityUnits(game, c).length}/${R.cityCapacity(game, map, c)}`,
+        const label = this.add.text(o.x + T.W / 2, o.y + T.TOP + T.H + 2, `${cityName(c)} · Nv ${lvl}`,
           { fontFamily: 'monospace', fontStyle: 'bold', fontSize: '9px', color: f === 1 ? '#2b1d3a' : '#ffffff',
-            backgroundColor: FACTION_COLORS[f], padding: { x: 3, y: 1 } }).setResolution(6).setOrigin(0.5, 0.5).setDepth(990); // el nombre siempre por encima
+            backgroundColor: FACTION_COLORS[f], padding: { x: 2, y: 0 } }).setResolution(6).setOrigin(0.5, 0.5).setDepth(c.row + 1.7); // por encima del terreno de abajo, pero las tropas de abajo se ven por encima (revisión)
         this.layer.add([img, label]); this.cityObjs.push(img, label);
       }
       this.layer.sort('depth');
@@ -1348,7 +1348,8 @@
     // con cada tecnología en una punta (Alex, a partir de un dibujo de árbol-circuito).
     techTreeSvg(g, who, selected) {
       const esc = (x) => String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
-      const COL = 86, ROW = 86, PAD = 46, TRUNK = 70;
+      // Estrecho para que quepa entero en el móvil: los nombres van en diagonal (revisión: antes se cortaban los lados).
+      const COL = 34, ROW = 92, PAD = 22, TRUNK = 60, TOPPAD = 70;
       const pos = {};
       let leaf = 0;
       // Las hojas, en fila de izquierda a derecha; cada tecnología, encima del medio de las suyas.
@@ -1358,7 +1359,7 @@
         else { kids.forEach(place); pos[id] = { x: (pos[kids[0]].x + pos[kids[kids.length - 1]].x) / 2 }; }
       };
       R.BRANCHES.forEach(b => place(b.id));
-      const W = PAD * 2 + COL * (leaf - 1), H = TRUNK + ROW * 4 + 24;
+      const W = PAD * 2 + COL * (leaf - 1) + 60, H = TRUNK + ROW * 3 + TOPPAD;
       const yOf = (lvl) => H - TRUNK - (lvl - 1) * ROW;
       Object.keys(pos).forEach(id => { pos[id].y = yOf(R.TECHS[id].level); });
       const state = (id) => {
@@ -1387,13 +1388,13 @@
         const cost = R.techCost(g, who, id);
         const sub = st === 'have' ? '✓ tuya' : `${st === 'lock' ? '🔒 ' : ''}${cost} oro`;
         dots += `<g class="tc ${st}${id === selected ? ' sel' : ''}" data-id="${id}" data-x="${p.x}">`
-          + `<rect x="${p.x - COL / 2 + 2}" y="${p.y - 44}" width="${COL - 4}" height="58" rx="6" class="hit"/>`
+          + `<g transform="rotate(-50 ${p.x} ${p.y})"><rect x="${p.x - 12}" y="${p.y - 13}" width="${Math.max(70, t.label.length * 7) + 22}" height="26" rx="6" class="hit"/>`
+          + `<text x="${p.x + 11}" y="${p.y - 1}" class="tn">${esc(t.label)}</text>`
+          + `<text x="${p.x + 11}" y="${p.y + 10}" class="ts">${esc(sub)}</text></g>`
           + (id === selected ? `<circle cx="${p.x}" cy="${p.y}" r="12" class="ring"/>` : '')
-          + `<circle cx="${p.x}" cy="${p.y}" r="7" fill="${st === 'lock' ? '#fbf3dc' : COLOR[st]}" stroke="${COLOR[st]}" stroke-width="3"/>`
-          + `<text x="${p.x}" y="${p.y - 28}" class="tn">${esc(t.label)}</text>`
-          + `<text x="${p.x}" y="${p.y - 15}" class="ts">${esc(sub)}</text></g>`;
+          + `<circle cx="${p.x}" cy="${p.y}" r="7" fill="${st === 'lock' ? '#fbf3dc' : COLOR[st]}" stroke="${COLOR[st]}" stroke-width="3"/></g>`;
       }
-      return `<div class="tree-wrap"><svg class="ttree" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${lines}${dots}${labels}</svg></div>`;
+      return `<div class="tree-wrap"><svg class="ttree" style="width:100%;max-width:${W}px;height:auto" viewBox="0 0 ${W} ${H}">${lines}${dots}${labels}</svg></div>`;
     },
     showTechs(selected) {
       const g = state.game, who = state.me === null ? g.turn : state.me, p = g.players[who];
@@ -1401,7 +1402,7 @@
       const box = $('tech-box');
       const esc = (x) => String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
       let html = `<h2>Tecnologías de ${esc(nameOf(who))}</h2><p class="small">Oro ${p.gold} · Tienes ${p.techs.length} de ${Object.keys(R.TECHS).length}.`
-        + ' Es un árbol: empieza por abajo, en una de las 4 primeras, y cada una abre las de encima (desliza a los lados para verlo entero). Las de nivel 2 o más piden una ciudad de ese nivel. Toca una para ver todo lo que da.</p>';
+        + ' Es un árbol: empieza por abajo, en una de las 4 primeras, y cada una abre las de encima. Las de nivel 2 o más piden una ciudad de ese nivel. Toca una para ver todo lo que da.</p>';
       html += ui.techTreeSvg(g, who, selected);
       html += '<div id="tech-detail"></div>';
       box.innerHTML = html;
@@ -1438,7 +1439,7 @@
       show(selected);
       $('tech').hidden = false;
       const wrap = box.querySelector('.tree-wrap'), sel = selected && box.querySelector(`.tc[data-id="${selected}"]`);
-      if (wrap) wrap.scrollLeft = sel ? Number(sel.getAttribute('data-x')) - wrap.clientWidth / 2 : (wrap.scrollWidth - wrap.clientWidth) / 2;
+      if (wrap) wrap.scrollLeft = sel ? Number(sel.getAttribute('data-x')) - wrap.clientWidth / 2 : 0;
     },
     // Pantalla que tapa el mapa para pasar el móvil al otro jugador.
     showHandover(first) {
@@ -1604,12 +1605,11 @@
       let picks = PLAYERS.slice(0, max), bots = picks.map((f, i) => BOTS[i] || '');
       const WHO = [['', 'Persona'], ['facil', 'Máquina fácil'], ['normal', 'Máquina normal'], ['dificil', 'Máquina difícil']];
       // El mapa: antes eran los menús de arriba.
-      const opt = { size: state.size, type: state.type, abundance: state.abundance, armies: state.armies, fog: state.fog ? '1' : '0' };
+      const opt = { size: state.size, type: state.type, abundance: state.abundance, fog: state.fog ? '1' : '0' };
       const MENUS = [
         ['size', 'Tamaño', Object.entries(M.SIZES).map(([k, v]) => [k, `${v.label} (${2 * v.radius + 1})`])],
         ['type', 'Tipo de mapa', Object.entries(M.MAP_TYPES).map(([k, v]) => [k, v.label])],
         ['abundance', 'Recursos', Object.entries(M.ABUNDANCE).map(([k, v]) => [k, v.label])],
-        ['armies', 'Al empezar', [['prueba', 'Prueba: todo cerca'], ['real', 'Real: colono y miliciano']]],
         ['fog', 'Niebla', [['0', 'No: se ve todo'], ['1', 'Sí: solo lo que ven tus tropas']]],
       ];
       const draw = () => {
@@ -1650,8 +1650,9 @@
           localSet('pe.players', PLAYERS.join(','));
           BOTS = bots.slice();
           localSet('pe.bots', BOTS.join(','));
-          for (const k of ['size', 'type', 'abundance', 'armies']) { state[k] = opt[k]; localSet('pe.' + k, opt[k]); }
-          state.fog = opt.fog === '1'; localSet('pe.fog', opt.fog);
+          for (const k of ['size', 'type', 'abundance']) { state[k] = opt[k]; localSet('pe.' + k, opt[k]); }
+          state.armies = 'real';
+          state.fog = opt.fog === '1'; localSet('pe.fog2', opt.fog);
           onStart();
         };
       };
