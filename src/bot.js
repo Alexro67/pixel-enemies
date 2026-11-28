@@ -42,6 +42,7 @@
     ctx.do = (o) => { const r = R.perform(game, map, o); if (r) orders.push(o); return r; };
     try {
       look(ctx);
+      diplomacy(ctx);
       economy(ctx);
       units(ctx);
       economy(ctx); // lo que sobre después de moverse (por si una tropa ha salido de una casilla)
@@ -54,13 +55,31 @@
     return { orders, game, explored: game.explored[me] };
   }
 
+  // --- Alianzas -------------------------------------------------------------------
+  // La máquina no ofrece alianzas, pero acepta las que le ofrecen si ese jugador no la está atacando
+  // y no es el más fuerte de la partida (para no ayudar al que va ganando). El Fácil acepta siempre.
+  function diplomacy(ctx) {
+    const { game, me, level } = ctx;
+    const offers = Object.keys(game.offers || {}).map(k => k.split('>').map(Number)).filter(([a, b]) => b === me);
+    if (!offers.length) return;
+    const power = (i) => game.cities.filter(c => c.owner === i).reduce((s, c) => s + c.level, 0) + game.units.filter(u => u.owner === i).length;
+    const alive = game.players.map((p, i) => i).filter(i => game.players[i].alive);
+    for (const [from] of offers) {
+      const others = alive.filter(i => i !== from);
+      const avg = others.reduce((s, i) => s + power(i), 0) / Math.max(1, others.length);
+      const leader = power(from) > avg * 1.3; // va claramente por delante
+      const attacking = game.units.some(u => u.owner === from && (() => { const o = R.ownerOfTile(game, u.col, u.row); return o && o.owner === me; })());
+      if (level === LEVELS.facil || (!attacking && !leader)) ctx.do({ a: 'alianza', p: from });
+    }
+  }
+
   // --- Lo que sabe ------------------------------------------------------------
   function look(ctx) {
     const { game, map, me } = ctx;
     ctx.seen = R.visibleTo(game, map, me);
     R.markExplored(game, map, me, ctx.seen);
-    ctx.enemies = game.units.filter(u => u.owner !== me && !u.aboard && ctx.seen.has(K(u.col, u.row)));
-    ctx.knownCities = game.cities.filter(c => c.owner !== me && explored(ctx, c.col, c.row));
+    ctx.enemies = game.units.filter(u => R.foe(game, u.owner, me) && !u.aboard && ctx.seen.has(K(u.col, u.row)));
+    ctx.knownCities = game.cities.filter(c => R.foe(game, c.owner, me) && explored(ctx, c.col, c.row));
     ctx.myCities = game.cities.filter(c => c.owner === me);
   }
   function explored(ctx, col, row) {
@@ -310,7 +329,7 @@
 
   function soldier(ctx, u) {
     const { game, map, me, level } = ctx;
-    const onEnemyCity = () => { const c = R.cityAt(game, u.col, u.row); return c && c.owner !== me; };
+    const onEnemyCity = () => { const c = R.cityAt(game, u.col, u.row); return c && R.foe(game, c.owner, me); };
     // Curarse si está muy herido y no hay nada que hacer cerca.
     if (R.weak(u) && !u.moved && !u.acted && !onEnemyCity() && !R.healProblem(game, map, u)) {
       const best = bestTarget(ctx, u);
@@ -348,7 +367,7 @@
     const here = { col: u.col, row: u.row, stay: true };
     const all = reach.concat([here]);
     // a) Una ciudad enemiga vacía a su alcance: entrar.
-    const grab = reach.filter(d => { const c = R.cityAt(game, d.col, d.row); return c && c.owner !== me; })
+    const grab = reach.filter(d => { const c = R.cityAt(game, d.col, d.row); return c && R.foe(game, c.owner, me); })
       .map(d => ({ d, t: threat(ctx, u, d.col, d.row) })).sort((a, b) => a.t - b.t)[0];
     if (grab && (ctx.plan.go || grab.t < u.hp)) return grab.d;
     // b) Moverse para atacar (no las tropas pesadas: si se mueven, no disparan).

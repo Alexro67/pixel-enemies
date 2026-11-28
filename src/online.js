@@ -162,7 +162,9 @@
         <div class="row"><button id="net-create" class="main">Crear partida</button><button id="net-join">Unirme con código</button></div>
         <div id="net-list"><p class="small">Cargando tus partidas...</p></div>
         <div id="net-push"></div>
-        <div class="row"><button id="net-back">Jugar en un solo móvil</button></div>`);
+        ${iosBrowser() ? '<p class="small">En iPhone: si vas a jugar desde el icono de la pantalla de inicio, añádelo antes de unirte a partidas. Si ya te has unido aquí, pasa tu código de jugador al icono.</p>' : ''}
+        <div class="row"><button id="net-mycode">Mi código de jugador</button><button id="net-back">Jugar en un solo móvil</button></div>`);
+      $('net-mycode').onclick = showPlayerCode;
       $('net-rename').onclick = (e) => { e.preventDefault(); local.del('name'); showList(); };
       $('net-create').onclick = showCreate;
       $('net-join').onclick = showJoin;
@@ -192,6 +194,53 @@
       } catch (e) { const box = $('net-list'); if (box) box.innerHTML = `<p class="small">No se pudo cargar: ${esc(e.message)}</p>`; }
     });
   }
+  // --- Código de jugador: para seguir con tus partidas en otro móvil (o en el icono de la pantalla de inicio) ---
+  // Es tu "llave": quien lo tenga juega como tú. Lleva tu jugador anónimo y tu apodo.
+  const iosBrowser = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !(window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
+  function playerCode() {
+    const raw = JSON.stringify({ u: auth.uid, r: auth.refresh, n: local.get('name', '') });
+    return 'PE1.' + btoa(unescape(encodeURIComponent(raw))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function readPlayerCode(code) {
+    try {
+      const c = String(code || '').trim();
+      if (!c.startsWith('PE1.')) return null;
+      const b = c.slice(4).replace(/-/g, '+').replace(/_/g, '/');
+      const j = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4)))));
+      return j && j.u && j.r ? j : null;
+    } catch (e) { return null; }
+  }
+  async function showPlayerCode() {
+    try { await token(); } catch (e) { fail(e); return; }
+    const code = playerCode(), link = location.origin + location.pathname + '?jugador=' + encodeURIComponent(code);
+    panel(`<h2>Tu código de jugador</h2>
+      <p>Con este código sigues tus partidas en otro móvil, o en el icono de la pantalla de inicio. Es como tu contraseña: no se lo pases a nadie.</p>
+      <textarea id="net-pc" readonly rows="4" style="width:100%;font-size:11px">${esc(code)}</textarea>
+      <div class="row"><button id="net-pc-copy" class="main">Copiar</button><button id="net-pc-wa">Mandármelo por WhatsApp</button></div>
+      <h3>¿Tienes un código de otro móvil?</h3>
+      <textarea id="net-pc-in" rows="3" style="width:100%;font-size:11px" placeholder="Pega aquí el código (empieza por PE1.)"></textarea>
+      <div class="row"><button id="net-back">Volver</button><button id="net-pc-use">Usar este código</button></div>`);
+    $('net-back').onclick = showList;
+    $('net-pc-copy').onclick = async () => {
+      try { await navigator.clipboard.writeText(code); toast('Copiado.'); } catch (e) { $('net-pc').select(); toast('Mantén pulsado el texto para copiarlo.'); }
+    };
+    $('net-pc-wa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent('Mi código de jugador de Pixel Enemies (ábrelo en el otro móvil, no lo compartas):\n' + link), '_blank');
+    $('net-pc-use').onclick = () => usePlayerCode($('net-pc-in').value);
+  }
+  async function usePlayerCode(code) {
+    const j = readPlayerCode(code);
+    if (!j) { toast('Ese código no vale. Tiene que empezar por PE1.'); return; }
+    if (auth && auth.uid === j.u) { toast('Ya estás usando ese código.'); return showList(); }
+    const ok = await ask('¿Usar este código?', `Pasarás a jugar como ${j.n || 'ese jugador'}, con sus partidas. Si en este móvil tenías otras partidas, guarda antes su código.`, 'Sí, usarlo', 'Cancelar');
+    if (!ok) return showList();
+    auth = { uid: j.u, refresh: j.r, token: null, exp: 0 };
+    local.set('auth', auth);
+    if (j.n) local.set('name', j.n);
+    try { await token(); toast('Listo: ya juegas como ' + (j.n || 'ese jugador') + '.'); }
+    catch (e) { toast('No se pudo entrar con ese código.'); }
+    showList();
+  }
+
   function closeToLocal() {
     stopPolling(); hidePanel();
     net.code = null;
@@ -471,6 +520,36 @@
       armies: 'real', players: doc.seats.map(x => x.faction), game, orders });
   }
 
+  // --- Rendirse y echar a quien ya no juega -------------------------------------------
+  // Rendirse: solo en tu turno (para no estropear el turno que otro esté jugando).
+  // Echar: el que creó la partida puede echar al jugador al que le toca si lleva más de un día sin jugar.
+  const KICK_MS = 24 * 3600000;
+  function canKick(doc, p) {
+    if (!doc || doc.status !== 'jugando' || doc.host !== myUid()) return false;
+    const game = JSON.parse(doc.game);
+    return game.turn === p && doc.seats[p].uid !== myUid() && Date.now() - doc.turnStart > Math.max(KICK_MS, (doc.settings.limit || 0) * 3600000);
+  }
+  async function leaveGame(p, kick) {
+    const code = net.code;
+    try {
+      const doc = await getGame(code), s = doc.settings, game = JSON.parse(doc.game);
+      if (kick ? !canKick(doc, p) : game.turn !== p) { toast(kick ? 'Ya no se le puede echar.' : 'Solo puedes rendirte en tu turno.'); return; }
+      const map = M.generate({ seed: doc.seed, size: s.size, type: s.type, abundance: s.abundance, players: doc.seats.length, gen: s.gen || 1 });
+      R.applyCleared(game, map);
+      const orders = [{ a: 'rendirse', p }];
+      R.perform(game, map, orders[0]);
+      if (game.winner === null && game.turn === p) { R.perform(game, map, { a: 'end' }); orders.push({ a: 'end' }); }
+      await commit([
+        upd(`partidas/${code}`, { game: JSON.stringify(game), n: doc.n + 1, turnStart: Date.now(),
+          turnUid: game.winner === null ? doc.seats[game.turn].uid : '', status: game.winner === null ? 'jugando' : 'fin' }, doc._time),
+        create(`partidas/${code}/turnos/${pad(doc.n)}`, { n: doc.n, player: p, start: doc.game, orders: JSON.stringify(orders), at: Date.now(), left: kick ? 'echado' : 'rendido' }),
+      ]);
+      local.del('turn.' + code);
+      toast(kick ? `${doc.seats[p].name} ya no está en la partida.` : 'Te has rendido.');
+      return openGame(code);
+    } catch (e) { fail(e); }
+  }
+
   // Mientras esperas, se mira cada poco si ya han jugado (y si a alguien se le acabó el tiempo).
   async function poll() {
     if (!net.code || net.busy || G().replaying || G().busy) return;
@@ -539,6 +618,12 @@
   // --- Arranque ------------------------------------------------------------
   // Si se abre con un enlace "?partida=CÓDIGO", va directo a esa partida.
   function boot() {
+    const pc = new URLSearchParams(location.search).get('jugador');
+    if (pc && CFG) {
+      try { history.replaceState(null, '', location.pathname); } catch (e) { /* nada */ }
+      setTimeout(() => usePlayerCode(pc), 300);
+      return true;
+    }
     const code = new URLSearchParams(location.search).get('partida');
     if (!code) return false;
     const c = code.toUpperCase();
@@ -551,5 +636,5 @@
     $('net-skip').onclick = () => { net.skipAll = true; G().skip = true; };
   }
   window.addEventListener('load', wire);
-  window.PEOnline = { boot, showList, onOrder, endTurn, _test: { enc, dec, encFields, decFields } };
+  window.PEOnline = { boot, showList, onOrder, endTurn, leaveGame, canKick: (p) => canKick(net.doc, p), isHost: () => !!(net.doc && net.doc.host === myUid()), _test: { enc, dec, encFields, decFields } };
 })();

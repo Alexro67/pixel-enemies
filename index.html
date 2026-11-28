@@ -94,10 +94,16 @@
   #net-toast[hidden]{display:none;}
   #turn{cursor:pointer;}
   img.pi{width:18px;height:18px;image-rendering:pixelated;vertical-align:-4px;margin:0 1px;}
-  #techs img.pi,#end img.pi,#menu-btn img.pi{width:24px;height:24px;vertical-align:middle;margin:0;}
+  #players-btn img.pi,#techs img.pi,#end img.pi,#menu-btn img.pi{width:24px;height:24px;vertical-align:middle;margin:0;}
   #menu button.big img.pi{width:26px;height:26px;margin-right:10px;vertical-align:-6px;}
   #menu-art{width:100%;height:auto;aspect-ratio:2/1;image-rendering:pixelated;border:3px solid #3b2a17;margin:0 0 6px;}
-  #techs,#end{font-size:18px;padding:3px 10px;line-height:1.2;}
+  #techs,#end,#players-btn{font-size:18px;padding:3px 10px;line-height:1.2;}
+  #players-btn{background:#d8c08a;box-shadow:inset -2px -2px 0 #a88c56,inset 2px 2px 0 #f4e6bc;}
+  #prefs .pl{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px;}
+  #prefs .pl .dot{width:14px;height:14px;border:2px solid #3b2a17;flex:none;}
+  #prefs .pl .plb{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;}
+  #prefs .pl .plb button{font-size:12px;padding:5px 7px;}
+  #prefs .small{font-size:12px;}
   .res{font-size:14px;}
   .res small{font-size:11px;opacity:.85;font-weight:normal;}
   /* Menú de inicio */
@@ -243,6 +249,7 @@
   <span id="gold" class="res">0</span>
   <span id="food" class="res">0</span>
   <button id="techs" aria-label="Tecnologías" data-ic="tecnologia"></button>
+  <button id="players-btn" aria-label="Jugadores" data-ic="bandera"></button>
   <span id="spacer"></span>
   <button id="end" aria-label="Pasar turno" data-ic="pasar"></button>
   <span id="info"></span>

@@ -913,6 +913,8 @@
         else if (o.a === 'sanar' && u) await this.doBless(u);
         else if (o.a === 'tech') this.order(o); // las tecnologías de los demás no se ven
         else if (c) this.doCity(c, o.a);
+        else if (o.a === 'alianza' || o.a === 'romper') this.order(o);
+        else if (o.a === 'rendirse') { this.order(o); this.drawUnits(); }
         else if (o.a === 'end') this.order(o);
         this.busy = true;
         if (at && !this.isHidden(at.col, at.row)) await this.wait(550 / (speed || 1));
@@ -1461,6 +1463,8 @@
         if (e.kind === 'conquista' && e.to === who) out.push(['{ciudad}', cityName(R.cityById(g, e.city))]);
         if (e.kind === 'cobro') out.push(['{oro}', `+${e.oro}   {comida} +${e.comida}`]);
       }
+      for (const e of g.events || []) if (e.kind === 'sinAlianzas') out.push(['{aviso}', 'Solo quedáis aliados: se acaban las alianzas y tenéis que pelear.']);
+      for (const k of Object.keys(g.offers || {})) { const [a, b] = k.split('>').map(Number); if (b === who) out.push(['{bandera}', `${label(a)} te ofrece una alianza (toca Jugadores).`]); }
       const inside = g.cities.filter(c => { const u = c.owner === who && R.unitAt(g, c.col, c.row); return u && u.owner !== who; }).map(cityName);
       if (inside.length) out.push(['{aviso}', `¡Enemigos en ${inside.join(', ')}!`]);
       return out;
@@ -1566,6 +1570,64 @@
     },
     hideMenu() { $('menu').hidden = true; },
     // Ajustes: sonido, música, vibración y avisos.
+    // Jugadores: quién es quién, alianzas (ofrecer, aceptar, romper) y rendirse.
+    showPlayers() {
+      const g = state.game, box = $('prefs'), sc = window.PEGame, online = state.me !== null;
+      const esc = (x) => String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+      const me = g.turn, canAct = sc.myTurn() && g.winner === null && !state.tutorial;
+      const who = (i) => esc(online ? `${state.names[i]} (${nameOf(i)})` : label(i));
+      const rows = g.players.map((p, i) => {
+        let st, btn = '';
+        const viewerIs = online ? state.me === i : (canAct && i === me);
+        if (p.resigned) st = 'se ha rendido';
+        else if (!p.alive) st = 'eliminado';
+        else if (viewerIs) st = 'tú';
+        else if (R.allied(g, me, i)) st = '<b>aliado</b>';
+        else if (g.offers && g.offers[i + '>' + me] !== undefined) st = '<b>te ofrece una alianza</b>';
+        else if (g.offers && g.offers[me + '>' + i] !== undefined) st = 'le has ofrecido alianza';
+        else st = isBot(i) ? 'máquina' : '';
+        if (canAct && p.alive && i !== me) {
+          if (R.allied(g, me, i) || (g.offers && g.offers[me + '>' + i] !== undefined)) btn = `<button data-break="${i}">${R.allied(g, me, i) ? 'Romper alianza' : 'Retirar oferta'}</button>`;
+          else if (!R.allianceProblem(g, i)) btn = `<button class="main" data-ally="${i}">${g.offers[i + '>' + me] !== undefined ? 'Aceptar alianza' : 'Ofrecer alianza'}</button>`;
+        }
+        if (online && window.PEOnline.canKick(i)) btn += `<button data-kick="${i}">Echar</button>`;
+        return `<div class="pl"><span class="dot" style="background:${FACTION_COLORS[factionOf(i)]}"></span><span><b>${who(i)}</b><br><span class="small">${st}</span></span><span class="plb">${btn}</span></div>`;
+      }).join('');
+      const many = g.players.filter(p => p.alive).length >= 3;
+      const mine = online ? state.me : me;
+      const canResign = g.winner === null && !state.tutorial && g.players[mine] && g.players[mine].alive && (online ? g.turn === state.me && sc.myTurn() : canAct);
+      box.innerHTML = `<div id="prefs-box"><h2>Jugadores</h2>${rows}`
+        + `<p class="small">${many ? 'Los aliados no se pueden atacar, ven lo que ve el otro y no entran en sus ciudades. Uno ofrece la alianza en su turno y el otro la acepta en el suyo. Si solo quedan aliados, la alianza se acaba y tienen que pelear.' : 'Las alianzas son para partidas de 3 o más.'}</p>`
+        + '<div class="row"><button id="pl-perks">Ventajas</button>' + (canResign ? '<button id="pl-resign">Rendirme</button>' : '') + '<button id="prefs-ok" class="main">Cerrar</button></div></div>';
+      box.hidden = false;
+      const close = () => { box.hidden = true; };
+      $('prefs-ok').onclick = close;
+      $('pl-perks').onclick = () => { close(); $('turn').onclick(); };
+      box.querySelectorAll('[data-ally]').forEach(b => { b.onclick = () => {
+        const r = sc.order({ a: 'alianza', p: Number(b.dataset.ally) });
+        if (r) { snd(r === 'aceptada' ? 'victoria' : 'toque'); saveGame(); sc.applyFog(); sc.drawUnits(); }
+        ui.showPlayers();
+      }; });
+      box.querySelectorAll('[data-break]').forEach(b => { b.onclick = () => {
+        if (sc.order({ a: 'romper', p: Number(b.dataset.break) })) { saveGame(); sc.applyFog(); sc.drawUnits(); }
+        ui.showPlayers();
+      }; });
+      box.querySelectorAll('[data-kick]').forEach(b => { b.onclick = () => {
+        const i = Number(b.dataset.kick);
+        close();
+        ui.overlay('¿Echarle?', `${state.names[i]} lleva más de un día sin jugar. Si le echas, sus tropas desaparecen y sus ciudades se quedan vacías para quien las conquiste.`, 'Sí, echarle', '#b0402f',
+          () => window.PEOnline.leaveGame(i, true), true, { cancel: 'No' });
+      }; });
+      if ($('pl-resign')) $('pl-resign').onclick = () => {
+        close();
+        ui.overlay('¿Rendirte?', 'Sales de la partida: tus tropas desaparecen y tus ciudades se quedan vacías para quien las conquiste. No se puede deshacer.', 'Sí, me rindo', '#b0402f', () => {
+          if (online) { window.PEOnline.leaveGame(state.me, false); return; }
+          sc.order({ a: 'rendirse', p: g.turn });
+          saveGame(); sc.drawUnits(); sc.applyFog();
+          if (g.winner !== null) ui.showWinner(); else sc.endTurn(true);
+        }, true, { cancel: 'No' });
+      };
+    },
     showPrefs() {
       const S = window.PESound || {}, box = $('prefs');
       const rows = [
@@ -1691,6 +1753,7 @@
     $('end').onclick = () => window.PEGame.endTurn();
     $('bot-skip').onclick = () => { if (window.PEGame) window.PEGame.skip = true; };
     // Tocar el nombre del turno recuerda la ventaja de cada facción de la partida.
+    $('players-btn').onclick = () => { if (state.game && !(window.PEGame && (window.PEGame.busy || window.PEGame.replaying))) ui.showPlayers(); };
     $('turn').onclick = () => {
       const g = state.game;
       if (!g || ui.overlayOpen() || (window.PEGame && window.PEGame.busy)) return;

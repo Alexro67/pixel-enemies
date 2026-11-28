@@ -288,6 +288,8 @@
     game.routes = [];                   // (las rutas de comercio se quitaron: Alex)
     if (game.units) game.units = game.units.filter(u => UNITS[u.type]); // los mercaderes de partidas de antes se van
     game.explored = game.explored || {}; // jugador -> casillas ya vistas alguna vez ('1' = vista)
+    game.allies = game.allies || [];     // alianzas: "a-b" (el menor primero)
+    game.offers = game.offers || {};     // ofertas de alianza: "de>a" -> ronda
     return game;
   }
   function makeUnit(game, type, owner, col, row) {
@@ -345,7 +347,7 @@
   // Las tropas que van en un barco (u.aboard) no ocupan la casilla: la ocupa el barco.
   function unitAt(game, col, row) { return game.units.find(u => u.col === col && u.row === row && !u.aboard) || null; }
   function enemyNear(game, owner, col, row) {
-    return game.units.some(u => u.owner !== owner && !u.aboard && M.distance(u.col, u.row, col, row) === 1);
+    return game.units.some(u => foe(game, u.owner, owner) && !u.aboard && M.distance(u.col, u.row, col, row) === 1);
   }
   function passengers(game, ship) { return game.units.filter(u => u.aboard === ship.id); }
   function shipRoom(game, ship) { return (UNITS[ship.type].carry || 0) - passengers(game, ship).length; }
@@ -667,7 +669,7 @@
     if (has(unit, 'civil') || unit.acted || unit.aboard || unit.landed || (unit.moved && has(unit, 'pesada'))) return [];
     const out = [];
     for (const store of [game.walls || {}, game.towers || {}]) for (const k of Object.keys(store)) {
-      if (store[k].owner === unit.owner) continue;
+      if (!foe(game, store[k].owner, unit.owner)) continue;
       const [c, r] = k.split(',').map(Number);
       if (M.distance(unit.col, unit.row, c, r) > UNITS[unit.type].range || unitAt(game, c, r)) continue;
       out.push(structAt(game, c, r));
@@ -737,10 +739,12 @@
     const add = (col, row, d) => {
       for (const t of map.tiles) if (Math.abs(t.row - row) <= d && M.distance(t.col, t.row, col, row) <= d) out.add(key(t.col, t.row));
     };
-    for (const u of game.units) if (u.owner === owner) add(u.col, u.row, visionOf(map, u));
-    for (const c of game.cities) if (c.owner === owner) add(c.col, c.row, ECON.cityVision);
+    // Los aliados se ven lo que ve el otro.
+    const mine = (o) => o === owner || allied(game, o, owner);
+    for (const u of game.units) if (mine(u.owner)) add(u.col, u.row, visionOf(map, u));
+    for (const c of game.cities) if (mine(c.owner)) add(c.col, c.row, ECON.cityVision);
     for (const k of Object.keys(game.towers || {})) {
-      if (game.towers[k].owner !== owner) continue;
+      if (!mine(game.towers[k].owner)) continue;
       const [c, r] = k.split(',').map(Number); add(c, r, ECON.towerVision);
     }
     return out;
@@ -902,7 +906,7 @@
         if (!walks(unit, t)) continue;
         if (other && other.owner !== unit.owner) continue;
         const st = structAt(game, c, r), fly = has(unit, 'vuela');
-        if (st && st.owner !== unit.owner && !fly) continue; // por las murallas y torres del enemigo no se pasa (el dragón vuela por encima)
+        if (st && foe(game, st.owner, unit.owner) && !fly) continue; // por las murallas y torres del enemigo no se pasa (el dragón vuela por encima)
         // Por camino (de camino a camino) cuesta medio movimiento, y el camino no para la tropa.
         const road = hasRoad(game, c, r), onRoad = road && hasRoad(game, cur.col, cur.row);
         const stops = (stopsAt(unit, t, game) && !road) || enemyNear(game, unit.owner, c, r);
@@ -911,7 +915,8 @@
         if (best.has(k) && best.get(k) >= left) continue;
         best.set(k, left);
         const path = cur.path.concat([{ col: c, row: r }]);
-        if (!other && !(st && st.owner !== unit.owner)) out.set(k, { col: c, row: r, path });
+        const allyCity = cityAt(game, c, r);
+        if (!other && !(st && st.owner !== unit.owner) && !(allyCity && allied(game, allyCity.owner, unit.owner))) out.set(k, { col: c, row: r, path }); // en la ciudad de un aliado no se entra
         queue.push({ col: c, row: r, left, path });
       }
     }
@@ -1033,7 +1038,7 @@
 
   function targets(game, unit) {
     if (has(unit, 'civil') || unit.acted || unit.aboard || unit.landed || (unit.moved && has(unit, 'pesada'))) return [];
-    return game.units.filter(u => u.owner !== unit.owner && !u.aboard && inRange(unit, u));
+    return game.units.filter(u => foe(game, u.owner, unit.owner) && !u.aboard && inRange(unit, u));
   }
   // Lo que pasaría si "att" ataca a "def", sin cambiar nada.
   function preview(game, map, att, def) {
@@ -1049,9 +1054,9 @@
   // Fuego del dragón: los enemigos de las casillas que tocan a la vez al dragón y al objetivo.
   function fireTargets(game, att, def) {
     // Salpicadura (cañón, galeón): los enemigos que están al lado del objetivo.
-    if (has(att, 'salpica')) return game.units.filter(u => u.owner !== att.owner && u !== def && !u.aboard && M.distance(u.col, u.row, def.col, def.row) === 1);
+    if (has(att, 'salpica')) return game.units.filter(u => foe(game, u.owner, att.owner) && u !== def && !u.aboard && M.distance(u.col, u.row, def.col, def.row) === 1);
     if (!has(att, 'fuego')) return [];
-    return game.units.filter(u => u.owner !== att.owner && u !== def && !u.aboard
+    return game.units.filter(u => foe(game, u.owner, att.owner) && u !== def && !u.aboard
       && M.distance(u.col, u.row, att.col, att.row) === 1 && M.distance(u.col, u.row, def.col, def.row) === 1);
   }
   function fireDamage(game, map, att, u) { return Math.max(1, Math.floor(damage(game, map, att, u) / 2)); }
@@ -1111,13 +1116,21 @@
   function checkWinner(game) {
     game.players.forEach((p, i) => {
       const was = p.alive;
-      p.alive = game.cities.some(c => c.owner === i);
+      p.alive = !p.resigned && game.cities.some(c => c.owner === i);
       if (was && !p.alive) {
         game.units = game.units.filter(u => u.owner !== i);
         game.events.push({ kind: 'eliminado', player: i });
       }
     });
     const alive = game.players.map((p, i) => (p.alive ? i : -1)).filter(i => i >= 0);
+    // Los que ya no juegan, fuera de las alianzas.
+    if (game.allies) game.allies = game.allies.filter(k => k.split('-').every(x => alive.includes(Number(x))));
+    if (game.offers) for (const k of Object.keys(game.offers)) if (!k.split('>').every(x => alive.includes(Number(x)))) delete game.offers[k];
+    // Si solo quedan aliados entre ellos, se acaban las alianzas: tienen que pelear (diseño).
+    if (alive.length >= 2 && alive.every(a => alive.every(b => a === b || allied(game, a, b)))) {
+      game.allies = []; game.offers = {};
+      game.events.push({ kind: 'sinAlianzas' });
+    }
     if (alive.length === 1) game.winner = alive[0];
     else if (alive.length === 0) game.winner = -1;
   }
@@ -1136,7 +1149,7 @@
     game.cities.forEach(c => { if (c.owner === next) c.trades = 0; });
     for (const c of game.cities) {
       const u = unitAt(game, c.col, c.row);
-      if (!u || u.owner !== next || c.owner === next) continue;
+      if (!u || u.owner !== next || c.owner === next || allied(game, c.owner, next)) continue;
       const from = c.owner;
       c.owner = next; c.capital = false;
       game.units.forEach(x => { if (x.home === c.id) x.home = null; }); // las tropas que salieron de allí ya no cuentan
@@ -1162,6 +1175,56 @@
   function canDoSomething(game, map, u) {
     return reachable(game, map, u).size > 0 || targets(game, u).length > 0 || structTargets(game, u).length > 0 || !healProblem(game, map, u) || !blessProblem(game, map, u)
       || (u.type === 'colono' && !foundProblem(game, map, u));
+  }
+
+  // --- Alianzas ------------------------------------------------------------------
+  // Dos jugadores aliados no se pueden atacar, ven lo que ve el otro y no entran en sus ciudades.
+  // Uno la ofrece en su turno y el otro la acepta en el suyo. Se puede romper en tu turno.
+  const pairKey = (a, b) => Math.min(a, b) + '-' + Math.max(a, b);
+  function allied(game, a, b) { return a !== b && !!game && !!game.allies && game.allies.includes(pairKey(a, b)); }
+  function foe(game, a, b) { return a !== b && !allied(game, a, b); }
+  function allianceProblem(game, p) {
+    const me = game.turn, x = game.players[p];
+    if (!x || p === me) return 'No.';
+    if (!x.alive) return 'Ese jugador ya no juega.';
+    if (allied(game, me, p)) return 'Ya sois aliados.';
+    if (game.offers && game.offers[me + '>' + p] !== undefined) return 'Ya le has ofrecido una alianza: tiene que aceptarla en su turno.';
+    if (game.players.filter(q => q.alive).length < 3) return 'Con solo dos jugadores no hay alianzas.';
+    return null;
+  }
+  function offerAlliance(game, map, p) {
+    ensure(game);
+    if (allianceProblem(game, p)) return null;
+    const me = game.turn;
+    if (game.offers[p + '>' + me] !== undefined) { // el otro ya la había ofrecido: aceptada
+      delete game.offers[p + '>' + me];
+      game.allies.push(pairKey(me, p));
+      game.events.push({ kind: 'alianza', a: me, b: p });
+      checkWinner(game);
+      return 'aceptada';
+    }
+    game.offers[me + '>' + p] = game.round;
+    return 'ofrecida';
+  }
+  function breakAlliance(game, map, p) {
+    ensure(game);
+    const me = game.turn;
+    if (!allied(game, me, p) && game.offers[me + '>' + p] === undefined && game.offers[p + '>' + me] === undefined) return null;
+    game.allies = game.allies.filter(k => k !== pairKey(me, p));
+    delete game.offers[me + '>' + p]; delete game.offers[p + '>' + me];
+    return true;
+  }
+  // Rendirse (o que el creador de una partida online eche a quien ya no juega): ese jugador sale de la partida,
+  // sus tropas desaparecen y sus ciudades se quedan vacías para quien las conquiste.
+  function resign(game, map, p) {
+    ensure(game);
+    const x = game.players[p];
+    if (!x || !x.alive || game.winner !== null) return null;
+    x.resigned = true;
+    game.units = game.units.filter(u => u.owner !== p);
+    checkWinner(game);
+    game.events.push({ kind: 'rendido', player: p });
+    return true; // (si era su turno, quien llama pasa el turno después)
   }
 
   // --- Monje: cura a las tropas de al lado ----------------------------------
@@ -1281,6 +1344,9 @@
       case 'sanar': return u && bless(game, map, u);
       case 'tech': return research(game, game.turn, o.id);
       case 'end': endTurn(game, map); return true;
+      case 'alianza': return offerAlliance(game, map, o.p);
+      case 'romper': return breakAlliance(game, map, o.p);
+      case 'rendirse': return resign(game, map, o.p);
       default: return null;
     }
   }
@@ -1317,7 +1383,7 @@
     cutDown(t);
     return true;
   }
-  const api = { freeDocks, levelFood, canOfferFell, fellProblem, fell, roadCost, fortCost, structCost, FACTIONS, PERK_NUMBERS, perk, factionUnit, techDetails, TECHS, BRANCHES, hasTech, techCost, techProblem, research, techsOfBranch, branchLabel, techChildren, rootOf,
+  const api = { allied, foe, allianceProblem, offerAlliance, breakAlliance, resign, freeDocks, levelFood, canOfferFell, fellProblem, fell, roadCost, fortCost, structCost, FACTIONS, PERK_NUMBERS, perk, factionUnit, techDetails, TECHS, BRANCHES, hasTech, techCost, techProblem, research, techsOfBranch, branchLabel, techChildren, rootOf,
     blessTargets, blessProblem, bless, levelNeedsFor, applyCleared, perform, unitById, UNITS, SKILLS, CLASSES, TECH_TERRAIN, ARMIES, GROUND, ECON, BUILDINGS, RECRUITABLE, has, visionOf, newGame, unitAt, reachable, targets, preview, move, attack,
     endTurn, defenseOf, terrainDef, weak, canDoSomething, key,
     cityAt, cityById, ownerOfTile, cityTiles, cityLevel, cityIncome, playerIncome, cityUnits, cityCapacity,
